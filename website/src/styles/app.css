@@ -1,0 +1,142 @@
+@import "tailwindcss";
+
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-destructive-foreground: var(--destructive-foreground);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --radius-sm: calc(var(--radius) - 4px);
+  --radius-md: calc(var(--radius) - 2px);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) + 4px);
+  --font-sans: "Inter", "Segoe UI", system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
+  --font-mono: "JetBrains Mono", "Cascadia Code", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+
+:root {
+  --radius: 0.875rem;
+  --background: #f8f0f2;
+  --foreground: #231216;
+  --card: #ffffff;
+  --card-foreground: #231216;
+  --popover: #ffffff;
+  --popover-foreground: #231216;
+  --primary: #be123c;
+  --primary-foreground: #fff8f9;
+  --secondary: #f9eaee;
+  --secondary-foreground: #7a1830;
+  --muted: #f5eaed;
+  --muted-foreground: #7d5b63;
+  --accent: #fce8ec;
+  --accent-foreground: #9f1239;
+  --destructive: #991b1b;
+  --destructive-foreground: #fff5f5;
+  --border: #ead6da;
+  --input: #e5cfd4;
+  --ring: #e11d48;
+}
+
+@layer base {
+  * {
+    border-color: var(--border);
+  }
+
+  html,
+  body {
+    height: 100%;
+    margin: 0;
+    padding: 0;
+    background-color: #f8f0f2;
+    background-image:
+      radial-gradient(circle at 8% 0%, rgba(255, 241, 244, 0.95) 0%, rgba(248, 240, 242, 0) 48%),
+      radial-gradient(circle at 96% 12%, rgba(252, 226, 232, 0.65) 0%, rgba(248, 240, 242, 0) 42%),
+      linear-gradient(180deg, #faf3f5 0%, #f4e6ea 100%);
+    background-attachment: fixed;
+    color: var(--foreground);
+    font-family: var(--font-sans);
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+
+  code,
+  pre,
+  kbd {
+    font-family: var(--font-mono);
+  }
+}
+
+.bento-panel {
+  background: rgba(255, 255, 255, 0.94);
+  backdrop-filter: blur(12px);
+  border: 1px solid #ead6da;
+  box-shadow:
+    0 2px 12px rgba(136, 19, 55, 0.045),
+    0 1px 0 rgba(255, 255, 255, 0.85) inset;
+}
+
+.checker-stage {
+  background-color: #fffafb;
+  background-image:
+    linear-gradient(45deg, #f3e2e6 25%, transparent 25%),
+    linear-gradient(-45deg, #f3e2e6 25%, transparent 25%),
+    linear-gradient(45deg, transparent 75%, #f3e2e6 75%),
+    linear-gradient(-45deg, transparent 75%, #f3e2e6 75%);
+  background-size: 16px 16px;
+  background-position:
+    0 0,
+    0 8px,
+    8px -8px,
+    -8px 0;
+}
+
+.draw-pad-grid {
+  background-color: #fdf8f9;
+  background-image: radial-gradient(#e7ccd2 1px, transparent 1px);
+  background-size: 16px 16px;
+}
+
+/* Subtle crimson-tinted scrollbars */
+*::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+*::-webkit-scrollbar-track {
+  background: transparent;
+}
+*::-webkit-scrollbar-thumb {
+  background: rgba(159, 18, 57, 0.18);
+  border-radius: 999px;
+}
+*::-webkit-scrollbar-thumb:hover {
+  background: rgba(159, 18, 57, 0.32);
+}
+
+@keyframes rose-shimmer {
+  0% {
+    background-position: -200% 0;
+  }
+  100% {
+    background-position: 200% 0;
+  }
+}
+
+.skeleton-rose {
+  background: linear-gradient(90deg, #faf0f2 25%, #f3dce2 50%, #faf0f2 75%);
+  background-size: 200% 100%;
+  animation: rose-shimmer 1.25s ease-in-out infinite;
+}

@@ -10,3 +10,9 @@ tmp/
 *.log
 node_modules/
 .DS_Store
+website/node_modules/
+website/dist/
+website/.vinxi/
+website/.output/
+website/.tanstack/
+website/public/data/

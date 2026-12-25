@@ -6,6 +6,20 @@ Popular open-source SVG icon packs packaged for [Blood](https://github.com/anoma
 
 > **Acknowledgments:** `blood-icons` is directly inspired by and modeled after [`react-icons`](https://github.com/react-icons/react-icons) by Goran Gajic, kamijin_fanta, and the `react-icons` contributors. Many thanks to `react-icons` for curating the pack lineup and conventions, and to the authors of every upstream icon set listed below. Each icon pack remains subject to its own upstream license.
 
+## Icon Explorer & Draw-to-Search Website
+
+A static, zero-AI, pure-math icon explorer lives in [`website/`](website/) built with **TanStack Start**, **Tailwind CSS**, and **shadcn/ui**, configured to deploy to GitHub Pages via [`.github/workflows/deploy-pages.yml`](.github/workflows/deploy-pages.yml):
+
+- **Live URL (once GitHub Pages is enabled):** `https://aexylus.github.io/blood-icons/`
+- **Draw-to-search:** At build time, `website/scripts/build-icon-index.mjs` rasterizes all 56,621 icons with `@resvg/resvg-js` into a compact `4×4×8` unsigned-orientation spatial HOG + `8×8` contour occupancy index (`shapes.bin.gz`). An in-browser Web Worker scores cosine similarity across all 56,621 icons with zero backend or ML models, including live stroke matching, undo/redo/clear, and cross-pack **Find Similar Shapes**.
+- **Run locally:**
+
+```sh
+cd website
+npm install
+npm run dev
+```
+
 ## Why this architecture works in Blood
 
 1. **Per-pack sub-package isolation (`pkg/<pack>`):** Like importing `react-icons/lu` instead of all of `react-icons`, each pack lives in its own Blood workspace sub-package (`pkg/lu` -> `blood_icons.lu`, `pkg/tb` -> `blood_icons.tb`, ...) depending only on the tiny zero-dependency `pkg/blood_icons` core. Apps only parse and typecheck the pack(s) they add.

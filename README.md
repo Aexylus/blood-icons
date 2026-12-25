@@ -108,7 +108,15 @@ node scripts/generate_icons.mjs --packs lu,tb
 
 ## Tree-Shaking Verification
 
-*(Pending release binary measurement on Windows `prox-win11` with Blood `0.0.23`.)*
+Measured on Windows 11 x86_64 with Blood `0.0.23` (`blood build --release`) against `pkg/lu` (**2,537 Lucide icons**, **`971,897` bytes** / `949.1 KiB` raw source across `pkg/lu/src/*.blood`, of which `971,544` bytes are the 7 generated icon modules `icons_00.blood`–`icons_06.blood`). All three apps depend on both `blood_icons` and `blood_icons.lu`:
+
+| Binary | Lucide Icons Called | Output | Exact Size (bytes) | Size (KiB) | Delta vs. Previous | Unused Icon Strings in `.exe` |
+|---|---|---|---:|---:|---:|---|
+| `zero.exe` | `0` (prints `"ok"`) | `ok` | `102,912` | `100.5 KiB` | — | None (`0`) |
+| `one.exe` | `1` (`camera` + `to_svg`) | `camera:421` | `145,408` | `142.0 KiB` | `+42,496 B` *(adds `to_svg` + formatting + 1 icon)* | None (`camera` only; `folder`, `star`, `a-arrow-down`, `zoom-out` absent) |
+| `three.exe` | `3` (`camera`, `folder`, `star` + `to_svg`) | `camera:421 folder:329 star:565` | `149,504` | `146.0 KiB` | `+4,096 B` *(1 PE 4 KiB page for 2 extra icons)* | None (`camera`, `folder`, `star` only; `a-arrow-down`, `zoom-out` absent) |
+
+Even when importing the entire 2,537-icon Lucide package (`971.9 KB` of source), the release executable calling 1 icon is `145,408` bytes and adding 2 more icons adds only `4,096` bytes — confirming that all unreferenced icon functions and SVG path literals are completely dead-code-eliminated.
 
 ## License
 

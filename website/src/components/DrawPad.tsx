@@ -17,11 +17,11 @@ interface DrawPadProps {
 }
 
 const LOGICAL_WIDTH = 280;
-const LOGICAL_HEIGHT = 200;
+const LOGICAL_HEIGHT = 132;
 const EXPORT_WIDTH = 140;
-const EXPORT_HEIGHT = 100;
+const EXPORT_HEIGHT = 66;
 const STROKE_COLOR = "#be123c";
-const STROKE_WIDTH = 8.5;
+const STROKE_WIDTH = 7.5;
 
 function renderStrokes(
   ctx: CanvasRenderingContext2D,
@@ -195,23 +195,23 @@ export function DrawPad({
       {/* Subtle center crosshair guide */}
       <svg
         aria-hidden="true"
-        viewBox="0 0 280 200"
+        viewBox="0 0 280 132"
         className="pointer-events-none absolute inset-0 h-full w-full opacity-45"
       >
         <line
           x1="140"
-          y1="20"
+          y1="14"
           x2="140"
-          y2="180"
+          y2="118"
           stroke="#dfb7c0"
           strokeWidth="1"
           strokeDasharray="4 4"
         />
         <line
-          x1="24"
-          y1="100"
-          x2="256"
-          y2="100"
+          x1="20"
+          y1="66"
+          x2="260"
+          y2="66"
           stroke="#dfb7c0"
           strokeWidth="1"
           strokeDasharray="4 4"
@@ -219,15 +219,12 @@ export function DrawPad({
       </svg>
 
       {isEmpty && (
-        <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center gap-1.5 px-4 text-center">
-          <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-[#fce8ec] text-[#be123c]">
-            <PenTool className="h-4 w-4" />
+        <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center gap-1 px-3 text-center">
+          <div className="flex h-6 w-6 items-center justify-center rounded-md bg-[#fce8ec] text-[#be123c]">
+            <PenTool className="h-3.5 w-3.5" />
           </div>
-          <p className="text-xs font-medium text-[#7d5b63]">
-            Draw a shape to find matching icons
-          </p>
-          <p className="text-[10px] text-[#a5818a]">
-            Try a heart, star, arrow, lock, or check
+          <p className="text-[11px] font-medium text-[#7d5b63]">
+            Draw a shape to search
           </p>
         </div>
       )}
@@ -239,7 +236,7 @@ export function DrawPad({
         onPointerUp={finishStroke}
         onPointerCancel={finishStroke}
         aria-label="Draw a shape to search icons"
-        className="relative z-10 block h-[148px] md:h-[172px] w-full cursor-crosshair touch-none"
+        className="relative z-10 block h-[116px] md:h-[128px] w-full cursor-crosshair touch-none"
       />
     </div>
   );

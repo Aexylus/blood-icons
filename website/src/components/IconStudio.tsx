@@ -1,6 +1,5 @@
 import {
   useCallback,
-  useDeferredValue,
   useEffect,
   useMemo,
   useRef,
@@ -16,8 +15,6 @@ import {
   ExternalLink,
   Github,
   Minus,
-  PanelRightClose,
-  PanelRightOpen,
   Plus,
   Redo2,
   Search,
@@ -66,12 +63,6 @@ import type { WorkerResponse } from "@/workers/shape-search.worker";
 
 const ICON_COLOR = "#be123c";
 
-const MODE_BADGE = {
-  stroke: { label: "Stroke", dot: "bg-[#e11d48]" },
-  fill: { label: "Fill", dot: "bg-[#9f1239]" },
-  color: { label: "Multi-color", dot: "bg-[#ea580c]" },
-} as const;
-
 type ModeFilter = "all" | RenderMode;
 type SortMode = "relevance" | "alpha";
 
@@ -115,7 +106,7 @@ export function IconStudio() {
 
   // Sidebar controls state (persists seamlessly across pack route transitions)
   const [searchInput, setSearchInput] = useState(urlSearch.q ?? "");
-  const deferredSearch = useDeferredValue(searchInput.trim().toLowerCase());
+  const [debouncedSearch, setDebouncedSearch] = useState((urlSearch.q ?? "").trim().toLowerCase());
   const [packFilterQuery, setPackFilterQuery] = useState("");
   const [strokes, setStrokes] = useState<Stroke[]>(() => decodeStrokes(urlSearch.draw));
   const [redoStack, setRedoStack] = useState<Stroke[]>([]);
@@ -194,7 +185,7 @@ export function IconStudio() {
           } else if (idx.catalog.totalIcons > 0) {
             setSelectedGlobalIndex(0);
           }
-          setDetailsOpen(window.innerWidth >= 1280);
+          setDetailsOpen(false);
         }
 
         const urlSimilarIdx = resolveIconKey(idx, urlSearch.similar);
@@ -221,6 +212,7 @@ export function IconStudio() {
     if (incomingQ !== lastSyncedQRef.current) {
       lastSyncedQRef.current = incomingQ;
       setSearchInput(incomingQ);
+      setDebouncedSearch(incomingQ.trim().toLowerCase());
     }
 
     const incomingMode: ModeFilter = urlSearch.mode ?? "all";
@@ -248,16 +240,20 @@ export function IconStudio() {
     }
   }, [urlSearch.q, urlSearch.mode, urlSearch.sort, urlSearch.draw, urlSearch.similar, urlSearch.icon, catalogIndex]);
 
-  // Debounce local search input -> URL `?q=`
+  // Debounce local search input -> auto-filter + URL `?q=` after user pauses typing
   useEffect(() => {
     const trimmed = searchInput.trim();
-    if (trimmed === lastSyncedQRef.current) return;
+    const lowered = trimmed.toLowerCase();
+    if (lowered === debouncedSearch && trimmed === lastSyncedQRef.current) return;
     const id = window.setTimeout(() => {
-      lastSyncedQRef.current = trimmed;
-      updateUrlSearch({ q: trimmed || undefined });
-    }, 180);
+      setDebouncedSearch(lowered);
+      if (trimmed !== lastSyncedQRef.current) {
+        lastSyncedQRef.current = trimmed;
+        updateUrlSearch({ q: trimmed || undefined });
+      }
+    }, 240);
     return () => window.clearTimeout(id);
-  }, [searchInput, updateUrlSearch]);
+  }, [searchInput, debouncedSearch, updateUrlSearch]);
 
   // Boot the pure-math Web Worker after catalog metadata loads
   useEffect(() => {
@@ -523,12 +519,12 @@ export function IconStudio() {
 
   // Precompute tokens for multi-term text search (e.g. "arrow left")
   const searchTokens = useMemo(() => {
-    if (!deferredSearch) return [];
-    return deferredSearch
+    if (!debouncedSearch) return [];
+    return debouncedSearch
       .replace(/[-_]+/g, " ")
       .split(/\s+/)
       .filter(Boolean);
-  }, [deferredSearch]);
+  }, [debouncedSearch]);
 
   const hasTextQuery = searchTokens.length > 0;
   const hasShapeQuery = similarTargetIndex !== null || strokes.length > 0;
@@ -817,6 +813,7 @@ export function IconStudio() {
   const handleSearchSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     const trimmed = searchInput.trim();
+    setDebouncedSearch(trimmed.toLowerCase());
     lastSyncedQRef.current = trimmed;
     updateUrlSearch({ q: trimmed || undefined });
     searchInputRef.current?.focus();
@@ -824,12 +821,14 @@ export function IconStudio() {
 
   const handleClearTextSearch = () => {
     setSearchInput("");
+    setDebouncedSearch("");
     lastSyncedQRef.current = "";
     updateUrlSearch({ q: undefined });
   };
 
   const resetAllFilters = () => {
     setSearchInput("");
+    setDebouncedSearch("");
     lastSyncedQRef.current = "";
     setModeFilter("all");
     setSortMode("relevance");
@@ -920,10 +919,10 @@ export function IconStudio() {
         <div className="relative flex min-h-0 flex-1 flex-col min-[560px]:flex-row gap-2.5 md:gap-3 overflow-y-auto min-[560px]:overflow-hidden">
           {/* Always-visible Left Sidebar */}
           <aside className="w-full min-[560px]:w-[228px] sm:w-[248px] md:w-[272px] lg:w-[296px] shrink-0 min-[560px]:h-full min-h-0 flex flex-col gap-2.5 md:gap-3">
-            {/* 1. Search Input + Button -> 2. Draw Pad -> 3. Undo / Redo / Clear */}
-            <Card className="p-2.5 md:p-3 space-y-2 md:space-y-2.5 shrink-0">
-              <form onSubmit={handleSearchSubmit} className="flex items-center gap-1.5">
-                <div className="relative flex-1 min-w-0">
+            {/* 1. Auto-search Input -> 2. Draw Pad -> 3. Undo / Redo / Clear */}
+            <Card className="p-2 md:p-2.5 space-y-1.5 md:space-y-2 shrink-0">
+              <form onSubmit={handleSearchSubmit}>
+                <div className="relative w-full">
                   <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[#a07d86]" />
                   <Input
                     ref={searchInputRef}
@@ -931,11 +930,11 @@ export function IconStudio() {
                     onChange={(e) => setSearchInput(e.target.value)}
                     placeholder={
                       catalogIndex
-                        ? `Search ${catalogIndex.catalog.totalIcons.toLocaleString()}...`
+                        ? `Search ${catalogIndex.catalog.totalIcons.toLocaleString()} icons...`
                         : "Search icons..."
                     }
                     aria-label="Search icons by name"
-                    className="h-8.5 pl-8 pr-9 text-[12.5px]"
+                    className="h-8.5 w-full pl-8 pr-9 text-[12.5px]"
                   />
                   {searchInput ? (
                     <button
@@ -952,9 +951,6 @@ export function IconStudio() {
                     </kbd>
                   )}
                 </div>
-                <Button type="submit" size="sm" className="h-8.5 px-2.5 shrink-0 text-xs">
-                  Search
-                </Button>
               </form>
 
               {/* Draw input directly below search */}
@@ -965,43 +961,43 @@ export function IconStudio() {
               />
 
               {/* Undo / Redo / Clear directly below draw input */}
-              <div className="grid grid-cols-3 gap-1.5">
+              <div className="grid grid-cols-3 gap-1">
                 <Button
                   type="button"
                   variant="outline"
-                  size="sm"
+                  size="xs"
                   onClick={handleUndo}
                   disabled={strokes.length === 0}
                   title="Undo last stroke (Ctrl+Z)"
-                  className="h-8 px-1.5 text-[11.5px]"
+                  className="h-7 gap-1 px-1.5 text-[11px]"
                 >
-                  <Undo2 className="h-3.5 w-3.5 shrink-0" />
+                  <Undo2 className="h-3 w-3 shrink-0" />
                   <span className="truncate">Undo</span>
                 </Button>
                 <Button
                   type="button"
                   variant="outline"
-                  size="sm"
+                  size="xs"
                   onClick={handleRedo}
                   disabled={redoStack.length === 0}
                   title="Redo stroke (Ctrl+Shift+Z)"
-                  className="h-8 px-1.5 text-[11.5px]"
+                  className="h-7 gap-1 px-1.5 text-[11px]"
                 >
-                  <Redo2 className="h-3.5 w-3.5 shrink-0" />
+                  <Redo2 className="h-3 w-3 shrink-0" />
                   <span className="truncate">Redo</span>
                 </Button>
                 <Button
                   type="button"
                   variant="secondary"
-                  size="sm"
+                  size="xs"
                   onClick={handleClearCanvas}
                   disabled={
                     strokes.length === 0 && redoStack.length === 0 && similarTargetIndex === null
                   }
                   title="Clear canvas"
-                  className="h-8 px-1.5 text-[11.5px]"
+                  className="h-7 gap-1 px-1.5 text-[11px]"
                 >
-                  <Trash2 className="h-3.5 w-3.5 shrink-0" />
+                  <Trash2 className="h-3 w-3 shrink-0" />
                   <span className="truncate">Clear</span>
                 </Button>
               </div>
@@ -1259,29 +1255,6 @@ export function IconStudio() {
                       )}
                     </Button>
                   )}
-
-                  {/* Toggle right inspector */}
-                  <Button
-                    type="button"
-                    variant={detailsOpen ? "subtle" : "outline"}
-                    size="icon-sm"
-                    onClick={() => {
-                      if (detailsOpen) {
-                        handleCloseDetails();
-                      } else if (selectedGlobalIndex !== null) {
-                        handleSelectIcon(selectedGlobalIndex);
-                      } else {
-                        setDetailsOpen(true);
-                      }
-                    }}
-                    aria-label={detailsOpen ? "Hide details panel" : "Show details panel"}
-                  >
-                    {detailsOpen ? (
-                      <PanelRightClose className="h-4 w-4" />
-                    ) : (
-                      <PanelRightOpen className="h-4 w-4" />
-                    )}
-                  </Button>
                 </div>
               </div>
 
@@ -1372,10 +1345,8 @@ export function IconStudio() {
                             const name = pack.names[lIdx];
                             const flags = pack.flags[lIdx];
                             const mode = getRenderMode(flags);
-                            const modeInfo = MODE_BADGE[mode];
                             const detail = getLoadedIconDetail(pack.id, lIdx);
                             const isSelected = selectedGlobalIndex === gIdx;
-                            const score = scoreMap?.get(gIdx);
                             const svgHtml = detail
                               ? buildIconSvg(
                                   {
@@ -1411,20 +1382,17 @@ export function IconStudio() {
                                 )}
                                 style={{ height: `${rowHeight}px` }}
                               >
-                                {/* Top-left score badge or subtle render-mode dot */}
-                                {typeof score === "number" ? (
-                                  <span className="absolute left-1.5 top-1.5 rounded-md bg-[#be123c]/10 px-1 py-0.5 font-mono text-[9.5px] font-semibold leading-none text-[#be123c]">
-                                    {Math.round(score * 100)}%
-                                  </span>
-                                ) : (
-                                  <span
-                                    className={cn(
-                                      "absolute left-2 top-2 h-1.5 w-1.5 rounded-full opacity-75",
-                                      modeInfo.dot,
-                                    )}
-                                    title={modeInfo.label}
-                                  />
-                                )}
+                                {/* Top-left icon set shortcut badge */}
+                                <span
+                                  className={cn(
+                                    "absolute left-1.5 top-1.5 rounded px-1.5 py-0.5 font-mono text-[9.5px] font-medium uppercase leading-none",
+                                    isSelected
+                                      ? "bg-[#be123c] text-white"
+                                      : "bg-[#f8eaee] text-[#881337]/85",
+                                  )}
+                                >
+                                  {pack.id}
+                                </span>
 
                                 {/* Hover quick-copy button */}
                                 <button

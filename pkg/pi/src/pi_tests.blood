@@ -1,0 +1,12 @@
+namespace blood_icons.pi.tests
+
+test "pi pack exports valid icons" {
+    let a = blood_icons.pi.acorn()
+    assert a.pack == "pi"
+    assert !a.body.is_empty()
+    let svg = blood_icons.to_svg(a, 24u32, "#1E232E")
+    assert svg.starts_with("<svg ")
+    let b = blood_icons.pi.youtube_logo_thin()
+    assert b.pack == "pi"
+    assert !b.body.is_empty()
+}

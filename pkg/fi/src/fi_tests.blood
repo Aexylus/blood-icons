@@ -1,0 +1,12 @@
+namespace blood_icons.fi.tests
+
+test "fi pack exports valid icons" {
+    let a = blood_icons.fi.activity()
+    assert a.pack == "fi"
+    assert !a.body.is_empty()
+    let svg = blood_icons.to_svg(a, 24u32, "#1E232E")
+    assert svg.starts_with("<svg ")
+    let b = blood_icons.fi.zoom_out()
+    assert b.pack == "fi"
+    assert !b.body.is_empty()
+}

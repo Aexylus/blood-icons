@@ -1,0 +1,12 @@
+namespace blood_icons.io5.tests
+
+test "io5 pack exports valid icons" {
+    let a = blood_icons.io5.accessibility()
+    assert a.pack == "io5"
+    assert !a.body.is_empty()
+    let svg = blood_icons.to_svg(a, 24u32, "#1E232E")
+    assert svg.starts_with("<svg ")
+    let b = blood_icons.io5.woman_sharp()
+    assert b.pack == "io5"
+    assert !b.body.is_empty()
+}

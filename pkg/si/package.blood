@@ -1,0 +1,9 @@
+Package {
+    name: "blood_icons.si"
+    version: "0.1.0"
+    caps: []
+    test_caps: []
+    deps: [
+        Dep { name: "blood_icons" }
+    ]
+}

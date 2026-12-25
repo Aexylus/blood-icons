@@ -1,0 +1,12 @@
+namespace blood_icons.wi.tests
+
+test "wi pack exports valid icons" {
+    let a = blood_icons.wi.alien()
+    assert a.pack == "wi"
+    assert !a.body.is_empty()
+    let svg = blood_icons.to_svg(a, 24u32, "#1E232E")
+    assert svg.starts_with("<svg ")
+    let b = blood_icons.wi.windy()
+    assert b.pack == "wi"
+    assert !b.body.is_empty()
+}

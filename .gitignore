@@ -1,0 +1,12 @@
+.blood/
+.sources/
+build/
+tmp/
+*.exe
+*.pdb
+*.obj
+*.lib
+*.exp
+*.log
+node_modules/
+.DS_Store

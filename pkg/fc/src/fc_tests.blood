@@ -1,0 +1,12 @@
+namespace blood_icons.fc.tests
+
+test "fc pack exports valid icons" {
+    let a = blood_icons.fc.about()
+    assert a.pack == "fc"
+    assert !a.body.is_empty()
+    let svg = blood_icons.to_svg(a, 24u32, "#1E232E")
+    assert svg.starts_with("<svg ")
+    let b = blood_icons.fc.workflow()
+    assert b.pack == "fc"
+    assert !b.body.is_empty()
+}

@@ -1,0 +1,12 @@
+namespace blood_icons.ti.tests
+
+test "ti pack exports valid icons" {
+    let a = blood_icons.ti.adjust_brightness()
+    assert a.pack == "ti"
+    assert !a.body.is_empty()
+    let svg = blood_icons.to_svg(a, 24u32, "#1E232E")
+    assert svg.starts_with("<svg ")
+    let b = blood_icons.ti.zoom_outline()
+    assert b.pack == "ti"
+    assert !b.body.is_empty()
+}

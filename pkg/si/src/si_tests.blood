@@ -1,0 +1,12 @@
+namespace blood_icons.si.tests
+
+test "si pack exports valid icons" {
+    let a = blood_icons.si.abb()
+    assert a.pack == "si"
+    assert !a.body.is_empty()
+    let svg = blood_icons.to_svg(a, 24u32, "#1E232E")
+    assert svg.starts_with("<svg ")
+    let b = blood_icons.si.zyte()
+    assert b.pack == "si"
+    assert !b.body.is_empty()
+}

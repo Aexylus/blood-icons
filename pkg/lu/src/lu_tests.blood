@@ -1,0 +1,12 @@
+namespace blood_icons.lu.tests
+
+test "lu pack exports valid icons" {
+    let a = blood_icons.lu.a_arrow_down()
+    assert a.pack == "lu"
+    assert !a.body.is_empty()
+    let svg = blood_icons.to_svg(a, 24u32, "#1E232E")
+    assert svg.starts_with("<svg ")
+    let b = blood_icons.lu.zoom_out()
+    assert b.pack == "lu"
+    assert !b.body.is_empty()
+}

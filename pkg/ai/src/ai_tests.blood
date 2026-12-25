@@ -1,0 +1,12 @@
+namespace blood_icons.ai.tests
+
+test "ai pack exports valid icons" {
+    let a = blood_icons.ai.fill_account_book()
+    assert a.pack == "ai"
+    assert !a.body.is_empty()
+    let svg = blood_icons.to_svg(a, 24u32, "#1E232E")
+    assert svg.starts_with("<svg ")
+    let b = blood_icons.ai.twotone_warning()
+    assert b.pack == "ai"
+    assert !b.body.is_empty()
+}

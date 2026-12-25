@@ -1,0 +1,12 @@
+namespace blood_icons.im.tests
+
+test "im pack exports valid icons" {
+    let a = blood_icons.im.accessibility()
+    assert a.pack == "im"
+    assert !a.body.is_empty()
+    let svg = blood_icons.to_svg(a, 24u32, "#1E232E")
+    assert svg.starts_with("<svg ")
+    let b = blood_icons.im.zoom_out()
+    assert b.pack == "im"
+    assert !b.body.is_empty()
+}

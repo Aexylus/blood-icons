@@ -1,0 +1,12 @@
+namespace blood_icons.go.tests
+
+test "go pack exports valid icons" {
+    let a = blood_icons.go.accessibility()
+    assert a.pack == "go"
+    assert !a.body.is_empty()
+    let svg = blood_icons.to_svg(a, 24u32, "#1E232E")
+    assert svg.starts_with("<svg ")
+    let b = blood_icons.go.zoom_out()
+    assert b.pack == "go"
+    assert !b.body.is_empty()
+}

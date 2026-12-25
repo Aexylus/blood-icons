@@ -1,0 +1,12 @@
+namespace blood_icons.fa.tests
+
+test "fa pack exports valid icons" {
+    let a = blood_icons.fa.accessible_icon()
+    assert a.pack == "fa"
+    assert !a.body.is_empty()
+    let svg = blood_icons.to_svg(a, 24u32, "#1E232E")
+    assert svg.starts_with("<svg ")
+    let b = blood_icons.fa.zhihu()
+    assert b.pack == "fa"
+    assert !b.body.is_empty()
+}

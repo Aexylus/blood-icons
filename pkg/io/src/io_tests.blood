@@ -1,0 +1,12 @@
+namespace blood_icons.io.tests
+
+test "io pack exports valid icons" {
+    let a = blood_icons.io.ios_add()
+    assert a.pack == "io"
+    assert !a.body.is_empty()
+    let svg = blood_icons.to_svg(a, 24u32, "#1E232E")
+    assert svg.starts_with("<svg ")
+    let b = blood_icons.io.md_woman()
+    assert b.pack == "io"
+    assert !b.body.is_empty()
+}

@@ -1,0 +1,12 @@
+namespace blood_icons.ri.tests
+
+test "ri pack exports valid icons" {
+    let a = blood_icons.ri.a_b()
+    assert a.pack == "ri"
+    assert !a.body.is_empty()
+    let svg = blood_icons.to_svg(a, 24u32, "#1E232E")
+    assert svg.starts_with("<svg ")
+    let b = blood_icons.ri.zzz_line()
+    assert b.pack == "ri"
+    assert !b.body.is_empty()
+}

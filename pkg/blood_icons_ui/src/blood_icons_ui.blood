@@ -1,0 +1,1207 @@
+/// GPU vector drawing (`ui.View.canvas_static`) and analytic SVG 1.1 rasterization (`pkg/svg`)
+/// helpers for rendering `blood_icons.Icon` values inside Blood `pkg/ui` applications.
+///
+/// Using `blood_icons.ui.draw` renders directly into `pkg/ui`'s vector stroke/triangle buffers,
+/// consuming **0** D3D12/Metal/Vulkan `ImageId` texture slots and scaling crisply at any DPI.
+/// For multicolor, gradient, or high-segment icons (e.g. `fc`, complex `gi`/`si`), use
+/// `render_rgba` or `IconTexCache`.
+namespace blood_icons.ui
+
+priv const PI_F32: f32 = 3.14159265
+priv const CAP_ROUND_BIT: u32 = 1u32
+priv const MAX_PARSE_ITERS: u64 = 16384u64
+priv const MAX_POLY_VERTS: u64 = 128u64
+priv const MAX_ATTRS: u64 = 32u64
+priv const MAX_CURVE_STEPS: u64 = 6u64
+
+@derive(Copy)
+priv struct VbTransform {
+    priv min_x: f32,
+    priv min_y: f32,
+    priv scale: f32,
+    priv off_x: f32,
+    priv off_y: f32,
+}
+
+priv fn parse_view_box(vb: str, size_pt: f32) -> VbTransform {
+    let nums: Vec<f32> = parse_number_list(vb, 4u64)
+    let min_x: f32 = 0.0
+    let min_y: f32 = 0.0
+    let vb_w: f32 = 24.0
+    let vb_h: f32 = 24.0
+    if nums.len() >= 4u64 {
+        min_x = nums[0u64]
+        min_y = nums[1u64]
+        if nums[2u64] > 0.0 { vb_w = nums[2u64] }
+        if nums[3u64] > 0.0 { vb_h = nums[3u64] }
+    } else if nums.len() >= 2u64 {
+        if nums[0u64] > 0.0 { vb_w = nums[0u64] }
+        if nums[1u64] > 0.0 { vb_h = nums[1u64] }
+    }
+    let sx = size_pt / vb_w
+    let sy = size_pt / vb_h
+    let scale = if sx < sy { sx } else { sy }
+    let off_x = (size_pt - vb_w * scale) * 0.5
+    let off_y = (size_pt - vb_h * scale) * 0.5
+    VbTransform { min_x, min_y, scale, off_x, off_y }
+}
+
+priv fn tx_pt(tf: VbTransform, x: f32, y: f32) -> ui.canvas.Pt {
+    ui.canvas.Pt.new(
+        tf.off_x + (x - tf.min_x) * tf.scale,
+        tf.off_y + (y - tf.min_y) * tf.scale,
+    )
+}
+
+// --- Compact SVG Lexical Helpers ---
+
+priv fn is_ws(b: u8) -> bool {
+    b == 32u8 || b == 9u8 || b == 10u8 || b == 13u8 || b == 44u8
+}
+
+priv fn is_digit(b: u8) -> bool {
+    b >= 48u8 && b <= 57u8
+}
+
+priv fn is_alpha(b: u8) -> bool {
+    (b >= 65u8 && b <= 90u8) || (b >= 97u8 && b <= 122u8)
+}
+
+priv fn is_name_char(b: u8) -> bool {
+    is_alpha(b) || is_digit(b) || b == 45u8 || b == 95u8 || b == 58u8
+}
+
+priv fn skip_ws(s: str, mut pos: u64) {
+    let n = s.len()
+    while pos < n && is_ws(s.byte(pos)) {
+        pos += 1u64
+    }
+}
+
+priv fn parse_svg_float(s: str, mut pos: u64) -> Option<f32> {
+    let n = s.len()
+    skip_ws(s, mut pos)
+    if pos >= n {
+        return .None
+    }
+    let start = pos
+    let sign: f64 = 1.0
+    let b0 = s.byte(pos)
+    if b0 == 45u8 {
+        sign = -1.0
+        pos += 1u64
+    } else if b0 == 43u8 {
+        pos += 1u64
+    }
+
+    let int_part: f64 = 0.0
+    let saw_digit = false
+    while pos < n && is_digit(s.byte(pos)) {
+        int_part = int_part * 10.0 + (s.byte(pos) - 48u8).to_f64()
+        saw_digit = true
+        pos += 1u64
+    }
+
+    let frac_part: f64 = 0.0
+    let frac_scale: f64 = 1.0
+    if pos < n && s.byte(pos) == 46u8 {
+        pos += 1u64
+        while pos < n && is_digit(s.byte(pos)) {
+            frac_scale *= 0.1
+            frac_part += (s.byte(pos) - 48u8).to_f64() * frac_scale
+            saw_digit = true
+            pos += 1u64
+        }
+    }
+
+    if !saw_digit {
+        pos = start
+        return .None
+    }
+
+    let val = int_part + frac_part
+    if pos < n && (s.byte(pos) == 101u8 || s.byte(pos) == 69u8) {
+        let exp_save = pos
+        pos += 1u64
+        let exp_neg = false
+        if pos < n && s.byte(pos) == 45u8 {
+            exp_neg = true
+            pos += 1u64
+        } else if pos < n && s.byte(pos) == 43u8 {
+            pos += 1u64
+        }
+        let exp_val: u32 = 0u32
+        let saw_exp = false
+        while pos < n && is_digit(s.byte(pos)) {
+            if exp_val < 100u32 {
+                exp_val = exp_val * 10u32 + (s.byte(pos) - 48u8).to_u32()
+            }
+            saw_exp = true
+            pos += 1u64
+        }
+        if saw_exp {
+            let p10: f64 = 1.0
+            for _i in 0u32..exp_val {
+                p10 *= 10.0
+            }
+            if exp_neg {
+                val = val / p10
+            } else {
+                val = val * p10
+            }
+        } else {
+            pos = exp_save
+        }
+    }
+
+    let res = (sign * val).to_f32()
+    if std.f32.is_finite(res) { .Some(res) } else { .Some(0.0) }
+}
+
+priv fn parse_svg_flag(s: str, mut pos: u64) -> Option<bool> {
+    skip_ws(s, mut pos)
+    if pos >= s.len() {
+        return .None
+    }
+    let b = s.byte(pos)
+    if b == 48u8 {
+        pos += 1u64
+        .Some(false)
+    } else if b == 49u8 {
+        pos += 1u64
+        .Some(true)
+    } else {
+        .None
+    }
+}
+
+priv fn parse_number_list(s: str, max_count: u64) -> Vec<f32> {
+    let out: Vec<f32> = []
+    let pos: u64 = 0u64
+    let iters: u64 = 0u64
+    while out.len() < max_count && iters < MAX_PARSE_ITERS {
+        iters += 1u64
+        match parse_svg_float(s, mut pos) {
+            .Some(v) => out.push(v),
+            .None => break,
+        }
+    }
+    out
+}
+
+priv fn parse_single_float(s: str, fallback: f32) -> f32 {
+    let pos: u64 = 0u64
+    match parse_svg_float(s, mut pos) {
+        .Some(v) => v,
+        .None => fallback,
+    }
+}
+
+// --- Attribute Extraction ---
+
+priv struct SvgAttr {
+    priv key: str,
+    priv val: str,
+}
+
+priv fn find_attr_val(attrs: Vec<SvgAttr>, name: str) -> Option<str> {
+    for i in 0u64..attrs.len() {
+        if attrs[i].key == name {
+            return .Some(attrs[i].val.clone())
+        }
+    }
+    .None
+}
+
+priv fn attr_float(attrs: Vec<SvgAttr>, name: str, fallback: f32) -> f32 {
+    match find_attr_val(attrs, name) {
+        .Some(v) => parse_single_float(v, fallback),
+        .None => fallback,
+    }
+}
+
+priv fn attr_is_none(attrs: Vec<SvgAttr>, name: str) -> bool {
+    match find_attr_val(attrs, name) {
+        .Some(v) => {
+            let t = v.trim()
+            t == "none" || t == "transparent"
+        },
+        .None => false,
+    }
+}
+
+// --- Ear-Clipping Polygon Triangulation (for filled icons) ---
+
+priv fn signed_area(pts: Vec<ui.canvas.Pt>) -> f32 {
+    let n = pts.len()
+    if n < 3u64 {
+        return 0.0
+    }
+    let area: f32 = 0.0
+    for i in 0u64..n {
+        let j = if i + 1u64 >= n { 0u64 } else { i + 1u64 }
+        area += pts[i].x * pts[j].y - pts[j].x * pts[i].y
+    }
+    area * 0.5
+}
+
+priv fn cross_2d(a: ui.canvas.Pt, b: ui.canvas.Pt, p: ui.canvas.Pt) -> f32 {
+    (b.x - a.x) * (p.y - a.y) - (b.y - a.y) * (p.x - a.x)
+}
+
+priv fn pt_in_tri(p: ui.canvas.Pt, a: ui.canvas.Pt, b: ui.canvas.Pt, c: ui.canvas.Pt) -> bool {
+    let d1 = cross_2d(a, b, p)
+    let d2 = cross_2d(b, c, p)
+    let d3 = cross_2d(c, a, p)
+    let has_neg = (d1 < -0.0001) || (d2 < -0.0001) || (d3 < -0.0001)
+    let has_pos = (d1 > 0.0001) || (d2 > 0.0001) || (d3 > 0.0001)
+    !(has_neg && has_pos)
+}
+
+priv fn fill_polygon(mut c: ui.canvas.Ctx, raw_pts: Vec<ui.canvas.Pt>, color: ui.Color) {
+    let pts: Vec<ui.canvas.Pt> = []
+    for i in 0u64..raw_pts.len() {
+        if pts.len() >= MAX_POLY_VERTS {
+            break
+        }
+        let p = raw_pts[i]
+        if !pts.is_empty() {
+            let prev = pts[pts.len() - 1u64]
+            if ui.canvas.Pt.dist(prev, p) < 0.05 {
+                continue
+            }
+        }
+        pts.push(p)
+    }
+    if pts.len() >= 2u64 {
+        let first = pts[0u64]
+        let last = pts[pts.len() - 1u64]
+        if ui.canvas.Pt.dist(first, last) < 0.05 {
+            let _ = pts.pop() catch { std.NotFound {} => first }
+        }
+    }
+    if pts.len() < 3u64 {
+        return
+    }
+
+    let area = signed_area(pts)
+    if area.abs() < 0.001 {
+        return
+    }
+
+    let idx: Vec<u64> = []
+    if area > 0.0 {
+        for i in 0u64..pts.len() {
+            idx.push(i)
+        }
+    } else {
+        let i = pts.len()
+        while i > 0u64 {
+            i -= 1u64
+            idx.push(i)
+        }
+    }
+
+    let guard: u64 = 0u64
+    let max_guard = idx.len() * idx.len() + 8u64
+    while idx.len() > 3u64 && guard < max_guard {
+        guard += 1u64
+        let clipped = false
+        let m = idx.len()
+        for k in 0u64..m {
+            let ip = if k == 0u64 { m - 1u64 } else { k - 1u64 }
+            let inx = if k + 1u64 >= m { 0u64 } else { k + 1u64 }
+            let a = pts[idx[ip]]
+            let b = pts[idx[k]]
+            let d = pts[idx[inx]]
+            if cross_2d(a, b, d) <= 0.0001 {
+                continue
+            }
+            let any_inside = false
+            for j in 0u64..m {
+                if j == ip || j == k || j == inx {
+                    continue
+                }
+                if pt_in_tri(pts[idx[j]], a, b, d) {
+                    any_inside = true
+                    break
+                }
+            }
+            if !any_inside {
+                c.tri_solid(a, b, d, color, 0u32)
+                let _ = idx.remove(k) catch { std.NotFound {} => 0u64 }
+                clipped = true
+                break
+            }
+        }
+        if !clipped {
+            break
+        }
+    }
+    if idx.len() == 3u64 {
+        c.tri_solid(pts[idx[0u64]], pts[idx[1u64]], pts[idx[2u64]], color, 0u32)
+    }
+}
+
+priv fn push_quad_samples(mut ring: Vec<ui.canvas.Pt>, p0: ui.canvas.Pt, ctrl: ui.canvas.Pt, p1: ui.canvas.Pt) {
+    let steps = MAX_CURVE_STEPS
+    for s in 1u64..=steps {
+        let t = s.to_f32() / steps.to_f32()
+        let omt = 1.0 - t
+        let x = omt * omt * p0.x + 2.0 * omt * t * ctrl.x + t * t * p1.x
+        let y = omt * omt * p0.y + 2.0 * omt * t * ctrl.y + t * t * p1.y
+        if ring.len() < MAX_POLY_VERTS {
+            ring.push(ui.canvas.Pt.new(x, y))
+        }
+    }
+}
+
+priv fn push_cubic_samples(
+    mut ring: Vec<ui.canvas.Pt>,
+    p0: ui.canvas.Pt,
+    c1: ui.canvas.Pt,
+    c2: ui.canvas.Pt,
+    p1: ui.canvas.Pt,
+) {
+    let steps = MAX_CURVE_STEPS
+    for s in 1u64..=steps {
+        let t = s.to_f32() / steps.to_f32()
+        let omt = 1.0 - t
+        let b0 = omt * omt * omt
+        let b1 = 3.0 * omt * omt * t
+        let b2 = 3.0 * omt * t * t
+        let b3 = t * t * t
+        let x = b0 * p0.x + b1 * c1.x + b2 * c2.x + b3 * p1.x
+        let y = b0 * p0.y + b1 * c1.y + b2 * c2.y + b3 * p1.y
+        if ring.len() < MAX_POLY_VERTS {
+            ring.push(ui.canvas.Pt.new(x, y))
+        }
+    }
+}
+
+// --- SVG Elliptical Arc (A/a) -> Cubic Bezier Approximation ---
+
+priv fn clamp_unit(v: f32) -> f32 {
+    if v < -1.0 { -1.0 } else if v > 1.0 { 1.0 } else { v }
+}
+
+priv fn vec_angle(ux: f32, uy: f32, vx: f32, vy: f32) -> f32 {
+    let dot = ux * vx + uy * vy
+    let lu = std.f32.sqrt(ux * ux + uy * uy)
+    let lv = std.f32.sqrt(vx * vx + vy * vy)
+    let denom = lu * lv
+    if denom <= 0.000001 {
+        return 0.0
+    }
+    let cos_v = clamp_unit(dot / denom)
+    let mag = std.f64.acos(cos_v.to_f64()).to_f32()
+    let cross = ux * vy - uy * vx
+    if cross < 0.0 { -mag } else { mag }
+}
+
+priv fn emit_svg_arc(
+    mut c: ui.canvas.Ctx,
+    tf: VbTransform,
+    st: ui.canvas.StrokeStyle,
+    do_fill: bool,
+    mut ring: Vec<ui.canvas.Pt>,
+    x1: f32,
+    y1: f32,
+    rx_in: f32,
+    ry_in: f32,
+    rot_deg: f32,
+    large_arc: bool,
+    sweep: bool,
+    x2: f32,
+    y2: f32,
+) {
+    let dx = (x1 - x2) * 0.5
+    let dy = (y1 - y2) * 0.5
+    if dx.abs() < 0.0001 && dy.abs() < 0.0001 {
+        return
+    }
+    let rx = rx_in.abs()
+    let ry = ry_in.abs()
+    if rx < 0.0001 || ry < 0.0001 {
+        let p0 = tx_pt(tf, x1, y1)
+        let p1 = tx_pt(tf, x2, y2)
+        if do_fill {
+            if ring.len() < MAX_POLY_VERTS { ring.push(p1) }
+        } else {
+            c.line(p0, p1, st)
+        }
+        return
+    }
+
+    let rad = rot_deg * (PI_F32 / 180.0)
+    let cos_p = std.f32.cos(rad)
+    let sin_p = std.f32.sin(rad)
+
+    let x1p = cos_p * dx + sin_p * dy
+    let y1p = -sin_p * dx + cos_p * dy
+
+    let rx_sq = rx * rx
+    let ry_sq = ry * ry
+    let x1p_sq = x1p * x1p
+    let y1p_sq = y1p * y1p
+
+    let lam = x1p_sq / rx_sq + y1p_sq / ry_sq
+    if lam > 1.0 {
+        let s = std.f32.sqrt(lam)
+        rx *= s
+        ry *= s
+        rx_sq = rx * rx
+        ry_sq = ry * ry
+    }
+
+    let num = rx_sq * ry_sq - rx_sq * y1p_sq - ry_sq * x1p_sq
+    let den = rx_sq * y1p_sq + ry_sq * x1p_sq
+    let coef_mag = if num > 0.0 && den > 0.000001 { std.f32.sqrt(num / den) } else { 0.0 }
+    let coef = if large_arc == sweep { -coef_mag } else { coef_mag }
+
+    let cxp = coef * ((rx * y1p) / ry)
+    let cyp = coef * (-(ry * x1p) / rx)
+
+    let mx = (x1 + x2) * 0.5
+    let my = (y1 + y2) * 0.5
+    let cx = cos_p * cxp - sin_p * cyp + mx
+    let cy = sin_p * cxp + cos_p * cyp + my
+
+    let ux = (x1p - cxp) / rx
+    let uy = (y1p - cyp) / ry
+    let vx = (-x1p - cxp) / rx
+    let vy = (-y1p - cyp) / ry
+
+    let theta1 = vec_angle(1.0, 0.0, ux, uy)
+    let dtheta = vec_angle(ux, uy, vx, vy)
+    if !sweep && dtheta > 0.0 {
+        dtheta -= 2.0 * PI_F32
+    } else if sweep && dtheta < 0.0 {
+        dtheta += 2.0 * PI_F32
+    }
+
+    let segs_f = dtheta.abs() / (PI_F32 * 0.5)
+    let segs: u32 = if segs_f <= 1.0 { 1u32 } else if segs_f <= 2.0 { 2u32 } else if segs_f <= 3.0 { 3u32 } else { 4u32 }
+    let step = dtheta / segs.to_f32()
+    let alpha_k = (4.0 / 3.0) * (std.f32.sin(step * 0.25) / std.f32.cos(step * 0.25))
+
+    let a0 = theta1
+    for _i in 0u32..segs {
+        let a1 = a0 + step
+        let cos0 = std.f32.cos(a0)
+        let sin0 = std.f32.sin(a0)
+        let cos1 = std.f32.cos(a1)
+        let sin1 = std.f32.sin(a1)
+
+        let p0x = cx + cos_p * (rx * cos0) - sin_p * (ry * sin0)
+        let p0y = cy + sin_p * (rx * cos0) + cos_p * (ry * sin0)
+
+        let d0x = cos_p * (-rx * sin0) - sin_p * (ry * cos0)
+        let d0y = sin_p * (-rx * sin0) + cos_p * (ry * cos0)
+
+        let p1x = cx + cos_p * (rx * cos1) - sin_p * (ry * sin1)
+        let p1y = cy + sin_p * (rx * cos1) + cos_p * (ry * sin1)
+
+        let d1x = cos_p * (-rx * sin1) - sin_p * (ry * cos1)
+        let d1y = sin_p * (-rx * sin1) + cos_p * (ry * cos1)
+
+        let p0 = tx_pt(tf, p0x, p0y)
+        let c1 = tx_pt(tf, p0x + alpha_k * d0x, p0y + alpha_k * d0y)
+        let c2 = tx_pt(tf, p1x - alpha_k * d1x, p1y - alpha_k * d1y)
+        let p1 = tx_pt(tf, p1x, p1y)
+
+        if do_fill {
+            push_cubic_samples(mut ring, p0, c1, c2, p1)
+        } else {
+            c.cubic_bezier(p0, c1, c2, p1, st)
+        }
+        a0 = a1
+    }
+}
+
+// --- Path `d` Command Renderer ---
+
+priv fn render_path_d(
+    mut c: ui.canvas.Ctx,
+    tf: VbTransform,
+    st: ui.canvas.StrokeStyle,
+    do_fill: bool,
+    fill_color: ui.Color,
+    d: str,
+) {
+    let n = d.len()
+    let pos: u64 = 0u64
+    let cmd: u8 = 0u8
+    let cx: f32 = 0.0
+    let cy: f32 = 0.0
+    let sx: f32 = 0.0
+    let sy: f32 = 0.0
+    let last_cx: f32 = 0.0
+    let last_cy: f32 = 0.0
+    let prev_cmd: u8 = 0u8
+    let ring: Vec<ui.canvas.Pt> = []
+    let iters: u64 = 0u64
+
+    while iters < MAX_PARSE_ITERS {
+        iters += 1u64
+        skip_ws(d, mut pos)
+        if pos >= n {
+            break
+        }
+        let b = d.byte(pos)
+        if is_alpha(b) {
+            cmd = b
+            pos += 1u64
+        } else if cmd == 0u8 {
+            break
+        }
+
+        if cmd == 90u8 || cmd == 122u8 {
+            if do_fill {
+                fill_polygon(mut c, ring, fill_color)
+                ring.clear()
+            } else {
+                c.line(tx_pt(tf, cx, cy), tx_pt(tf, sx, sy), st)
+            }
+            cx = sx
+            cy = sy
+            prev_cmd = cmd
+            cmd = 0u8
+            continue
+        }
+
+        let is_rel = cmd >= 97u8 && cmd <= 122u8
+        let uc = if is_rel { cmd - 32u8 } else { cmd }
+
+        match uc {
+            77u8 => { // M / m
+                let .Some(x0) = parse_svg_float(d, mut pos) else { break }
+                let .Some(y0) = parse_svg_float(d, mut pos) else { break }
+                if do_fill && !ring.is_empty() {
+                    fill_polygon(mut c, ring, fill_color)
+                    ring.clear()
+                }
+                cx = if is_rel { cx + x0 } else { x0 }
+                cy = if is_rel { cy + y0 } else { y0 }
+                sx = cx
+                sy = cy
+                if do_fill {
+                    ring.push(tx_pt(tf, cx, cy))
+                }
+                prev_cmd = cmd
+                cmd = if is_rel { 108u8 } else { 76u8 }
+            },
+            76u8 => { // L / l
+                let .Some(x0) = parse_svg_float(d, mut pos) else { break }
+                let .Some(y0) = parse_svg_float(d, mut pos) else { break }
+                let nx = if is_rel { cx + x0 } else { x0 }
+                let ny = if is_rel { cy + y0 } else { y0 }
+                if do_fill {
+                    if ring.len() < MAX_POLY_VERTS { ring.push(tx_pt(tf, nx, ny)) }
+                } else {
+                    c.line(tx_pt(tf, cx, cy), tx_pt(tf, nx, ny), st)
+                }
+                cx = nx
+                cy = ny
+                prev_cmd = cmd
+            },
+            72u8 => { // H / h
+                let .Some(x0) = parse_svg_float(d, mut pos) else { break }
+                let nx = if is_rel { cx + x0 } else { x0 }
+                if do_fill {
+                    if ring.len() < MAX_POLY_VERTS { ring.push(tx_pt(tf, nx, cy)) }
+                } else {
+                    c.line(tx_pt(tf, cx, cy), tx_pt(tf, nx, cy), st)
+                }
+                cx = nx
+                prev_cmd = cmd
+            },
+            86u8 => { // V / v
+                let .Some(y0) = parse_svg_float(d, mut pos) else { break }
+                let ny = if is_rel { cy + y0 } else { y0 }
+                if do_fill {
+                    if ring.len() < MAX_POLY_VERTS { ring.push(tx_pt(tf, cx, ny)) }
+                } else {
+                    c.line(tx_pt(tf, cx, cy), tx_pt(tf, cx, ny), st)
+                }
+                cy = ny
+                prev_cmd = cmd
+            },
+            67u8 => { // C / c
+                let .Some(x1) = parse_svg_float(d, mut pos) else { break }
+                let .Some(y1) = parse_svg_float(d, mut pos) else { break }
+                let .Some(x2) = parse_svg_float(d, mut pos) else { break }
+                let .Some(y2) = parse_svg_float(d, mut pos) else { break }
+                let .Some(x) = parse_svg_float(d, mut pos) else { break }
+                let .Some(y) = parse_svg_float(d, mut pos) else { break }
+                let ax1 = if is_rel { cx + x1 } else { x1 }
+                let ay1 = if is_rel { cy + y1 } else { y1 }
+                let ax2 = if is_rel { cx + x2 } else { x2 }
+                let ay2 = if is_rel { cy + y2 } else { y2 }
+                let nx = if is_rel { cx + x } else { x }
+                let ny = if is_rel { cy + y } else { y }
+                if do_fill {
+                    push_cubic_samples(mut ring, tx_pt(tf, cx, cy), tx_pt(tf, ax1, ay1), tx_pt(tf, ax2, ay2), tx_pt(tf, nx, ny))
+                } else {
+                    c.cubic_bezier(tx_pt(tf, cx, cy), tx_pt(tf, ax1, ay1), tx_pt(tf, ax2, ay2), tx_pt(tf, nx, ny), st)
+                }
+                last_cx = ax2
+                last_cy = ay2
+                cx = nx
+                cy = ny
+                prev_cmd = cmd
+            },
+            83u8 => { // S / s
+                let .Some(x2) = parse_svg_float(d, mut pos) else { break }
+                let .Some(y2) = parse_svg_float(d, mut pos) else { break }
+                let .Some(x) = parse_svg_float(d, mut pos) else { break }
+                let .Some(y) = parse_svg_float(d, mut pos) else { break }
+                let had_c = prev_cmd == 67u8 || prev_cmd == 99u8 || prev_cmd == 83u8 || prev_cmd == 115u8
+                let ax1 = if had_c { cx + (cx - last_cx) } else { cx }
+                let ay1 = if had_c { cy + (cy - last_cy) } else { cy }
+                let ax2 = if is_rel { cx + x2 } else { x2 }
+                let ay2 = if is_rel { cy + y2 } else { y2 }
+                let nx = if is_rel { cx + x } else { x }
+                let ny = if is_rel { cy + y } else { y }
+                if do_fill {
+                    push_cubic_samples(mut ring, tx_pt(tf, cx, cy), tx_pt(tf, ax1, ay1), tx_pt(tf, ax2, ay2), tx_pt(tf, nx, ny))
+                } else {
+                    c.cubic_bezier(tx_pt(tf, cx, cy), tx_pt(tf, ax1, ay1), tx_pt(tf, ax2, ay2), tx_pt(tf, nx, ny), st)
+                }
+                last_cx = ax2
+                last_cy = ay2
+                cx = nx
+                cy = ny
+                prev_cmd = cmd
+            },
+            81u8 => { // Q / q
+                let .Some(x1) = parse_svg_float(d, mut pos) else { break }
+                let .Some(y1) = parse_svg_float(d, mut pos) else { break }
+                let .Some(x) = parse_svg_float(d, mut pos) else { break }
+                let .Some(y) = parse_svg_float(d, mut pos) else { break }
+                let ax1 = if is_rel { cx + x1 } else { x1 }
+                let ay1 = if is_rel { cy + y1 } else { y1 }
+                let nx = if is_rel { cx + x } else { x }
+                let ny = if is_rel { cy + y } else { y }
+                if do_fill {
+                    push_quad_samples(mut ring, tx_pt(tf, cx, cy), tx_pt(tf, ax1, ay1), tx_pt(tf, nx, ny))
+                } else {
+                    c.quad_bezier(tx_pt(tf, cx, cy), tx_pt(tf, ax1, ay1), tx_pt(tf, nx, ny), st)
+                }
+                last_cx = ax1
+                last_cy = ay1
+                cx = nx
+                cy = ny
+                prev_cmd = cmd
+            },
+            84u8 => { // T / t
+                let .Some(x) = parse_svg_float(d, mut pos) else { break }
+                let .Some(y) = parse_svg_float(d, mut pos) else { break }
+                let had_q = prev_cmd == 81u8 || prev_cmd == 113u8 || prev_cmd == 84u8 || prev_cmd == 116u8
+                let ax1 = if had_q { cx + (cx - last_cx) } else { cx }
+                let ay1 = if had_q { cy + (cy - last_cy) } else { cy }
+                let nx = if is_rel { cx + x } else { x }
+                let ny = if is_rel { cy + y } else { y }
+                if do_fill {
+                    push_quad_samples(mut ring, tx_pt(tf, cx, cy), tx_pt(tf, ax1, ay1), tx_pt(tf, nx, ny))
+                } else {
+                    c.quad_bezier(tx_pt(tf, cx, cy), tx_pt(tf, ax1, ay1), tx_pt(tf, nx, ny), st)
+                }
+                last_cx = ax1
+                last_cy = ay1
+                cx = nx
+                cy = ny
+                prev_cmd = cmd
+            },
+            65u8 => { // A / a
+                let .Some(rx) = parse_svg_float(d, mut pos) else { break }
+                let .Some(ry) = parse_svg_float(d, mut pos) else { break }
+                let .Some(rot) = parse_svg_float(d, mut pos) else { break }
+                let .Some(large_arc) = parse_svg_flag(d, mut pos) else { break }
+                let .Some(sweep) = parse_svg_flag(d, mut pos) else { break }
+                let .Some(x) = parse_svg_float(d, mut pos) else { break }
+                let .Some(y) = parse_svg_float(d, mut pos) else { break }
+                let nx = if is_rel { cx + x } else { x }
+                let ny = if is_rel { cy + y } else { y }
+                emit_svg_arc(mut c, tf, st, do_fill, mut ring, cx, cy, rx, ry, rot, large_arc, sweep, nx, ny)
+                cx = nx
+                cy = ny
+                prev_cmd = cmd
+            },
+            _ => break,
+        }
+    }
+
+    if do_fill && ring.len() >= 3u64 {
+        fill_polygon(mut c, ring, fill_color)
+    }
+}
+
+priv fn emit_ellipse(
+    mut c: ui.canvas.Ctx,
+    tf: VbTransform,
+    st: ui.canvas.StrokeStyle,
+    do_fill: bool,
+    fill_color: ui.Color,
+    cx: f32,
+    cy: f32,
+    rx: f32,
+    ry: f32,
+) {
+    if !(rx > 0.0) || !(ry > 0.0) {
+        return
+    }
+    if do_fill {
+        let ring: Vec<ui.canvas.Pt> = []
+        let segs: u32 = 20u32
+        for i in 0u32..segs {
+            let ang = (i.to_f32() / segs.to_f32()) * 2.0 * PI_F32
+            ring.push(tx_pt(tf, cx + std.f32.cos(ang) * rx, cy + std.f32.sin(ang) * ry))
+        }
+        fill_polygon(mut c, ring, fill_color)
+    } else if (rx - ry).abs() < 0.001 {
+        c.arc(tx_pt(tf, cx, cy), rx * tf.scale, 0.0, 2.0 * PI_F32, st)
+    } else {
+        let k: f32 = 0.55228475
+        let kx = rx * k
+        let ky = ry * k
+        let p0 = tx_pt(tf, cx + rx, cy)
+        let p1 = tx_pt(tf, cx, cy + ry)
+        let p2 = tx_pt(tf, cx - rx, cy)
+        let p3 = tx_pt(tf, cx, cy - ry)
+        c.cubic_bezier(p0, tx_pt(tf, cx + rx, cy + ky), tx_pt(tf, cx + kx, cy + ry), p1, st)
+        c.cubic_bezier(p1, tx_pt(tf, cx - kx, cy + ry), tx_pt(tf, cx - rx, cy + ky), p2, st)
+        c.cubic_bezier(p2, tx_pt(tf, cx - rx, cy - ky), tx_pt(tf, cx - kx, cy - ry), p3, st)
+        c.cubic_bezier(p3, tx_pt(tf, cx + kx, cy - ry), tx_pt(tf, cx + rx, cy - ky), p0, st)
+    }
+}
+
+priv fn emit_rect(
+    mut c: ui.canvas.Ctx,
+    tf: VbTransform,
+    st: ui.canvas.StrokeStyle,
+    do_fill: bool,
+    fill_color: ui.Color,
+    x: f32,
+    y: f32,
+    w: f32,
+    h: f32,
+    rx_in: f32,
+    ry_in: f32,
+) {
+    if !(w > 0.0) || !(h > 0.0) {
+        return
+    }
+    let rx = if rx_in > 0.0 { rx_in } else if ry_in > 0.0 { ry_in } else { 0.0 }
+    let ry = if ry_in > 0.0 { ry_in } else { rx }
+    if rx > w * 0.5 { rx = w * 0.5 }
+    if ry > h * 0.5 { ry = h * 0.5 }
+
+    if rx <= 0.001 || ry <= 0.001 {
+        let p0 = tx_pt(tf, x, y)
+        let p1 = tx_pt(tf, x + w, y)
+        let p2 = tx_pt(tf, x + w, y + h)
+        let p3 = tx_pt(tf, x, y + h)
+        if do_fill {
+            c.tri_solid(p0, p1, p2, fill_color, 0u32)
+            c.tri_solid(p0, p2, p3, fill_color, 0u32)
+        } else {
+            c.line(p0, p1, st)
+            c.line(p1, p2, st)
+            c.line(p2, p3, st)
+            c.line(p3, p0, st)
+        }
+        return
+    }
+
+    let k: f32 = 0.55228475
+    let kx = rx * k
+    let ky = ry * k
+    if do_fill {
+        let ring: Vec<ui.canvas.Pt> = []
+        ring.push(tx_pt(tf, x + rx, y))
+        ring.push(tx_pt(tf, x + w - rx, y))
+        push_cubic_samples(mut ring, tx_pt(tf, x + w - rx, y), tx_pt(tf, x + w - rx + kx, y), tx_pt(tf, x + w, y + ry - ky), tx_pt(tf, x + w, y + ry))
+        ring.push(tx_pt(tf, x + w, y + h - ry))
+        push_cubic_samples(mut ring, tx_pt(tf, x + w, y + h - ry), tx_pt(tf, x + w, y + h - ry + ky), tx_pt(tf, x + w - rx + kx, y + h), tx_pt(tf, x + w - rx, y + h))
+        ring.push(tx_pt(tf, x + rx, y + h))
+        push_cubic_samples(mut ring, tx_pt(tf, x + rx, y + h), tx_pt(tf, x + rx - kx, y + h), tx_pt(tf, x, y + h - ry + ky), tx_pt(tf, x, y + h - ry))
+        ring.push(tx_pt(tf, x, y + ry))
+        push_cubic_samples(mut ring, tx_pt(tf, x, y + ry), tx_pt(tf, x, y + ry - ky), tx_pt(tf, x + rx - kx, y), tx_pt(tf, x + rx, y))
+        fill_polygon(mut c, ring, fill_color)
+    } else {
+        c.line(tx_pt(tf, x + rx, y), tx_pt(tf, x + w - rx, y), st)
+        c.cubic_bezier(tx_pt(tf, x + w - rx, y), tx_pt(tf, x + w - rx + kx, y), tx_pt(tf, x + w, y + ry - ky), tx_pt(tf, x + w, y + ry), st)
+        c.line(tx_pt(tf, x + w, y + ry), tx_pt(tf, x + w, y + h - ry), st)
+        c.cubic_bezier(tx_pt(tf, x + w, y + h - ry), tx_pt(tf, x + w, y + h - ry + ky), tx_pt(tf, x + w - rx + kx, y + h), tx_pt(tf, x + w - rx, y + h), st)
+        c.line(tx_pt(tf, x + w - rx, y + h), tx_pt(tf, x + rx, y + h), st)
+        c.cubic_bezier(tx_pt(tf, x + rx, y + h), tx_pt(tf, x + rx - kx, y + h), tx_pt(tf, x, y + h - ry + ky), tx_pt(tf, x, y + h - ry), st)
+        c.line(tx_pt(tf, x, y + h - ry), tx_pt(tf, x, y + ry), st)
+        c.cubic_bezier(tx_pt(tf, x, y + ry), tx_pt(tf, x, y + ry - ky), tx_pt(tf, x + rx - kx, y), tx_pt(tf, x + rx, y), st)
+    }
+}
+
+priv fn emit_poly_points(
+    mut c: ui.canvas.Ctx,
+    tf: VbTransform,
+    st: ui.canvas.StrokeStyle,
+    do_fill: bool,
+    fill_color: ui.Color,
+    points_str: str,
+    closed: bool,
+) {
+    let nums = parse_number_list(points_str, MAX_POLY_VERTS * 2u64)
+    let pairs = nums.len() / 2u64
+    if pairs < 2u64 {
+        return
+    }
+    if do_fill && pairs >= 3u64 {
+        let ring: Vec<ui.canvas.Pt> = []
+        for i in 0u64..pairs {
+            ring.push(tx_pt(tf, nums[i * 2u64], nums[i * 2u64 + 1u64]))
+        }
+        fill_polygon(mut c, ring, fill_color)
+    } else {
+        for i in 0u64..(pairs - 1u64) {
+            let a = tx_pt(tf, nums[i * 2u64], nums[i * 2u64 + 1u64])
+            let b = tx_pt(tf, nums[(i + 1u64) * 2u64], nums[(i + 1u64) * 2u64 + 1u64])
+            c.line(a, b, st)
+        }
+        if closed && pairs >= 3u64 {
+            let last = tx_pt(tf, nums[(pairs - 1u64) * 2u64], nums[(pairs - 1u64) * 2u64 + 1u64])
+            let first = tx_pt(tf, nums[0u64], nums[1u64])
+            c.line(last, first, st)
+        }
+    }
+}
+
+// --- Lightweight SVG Element Scanner ---
+
+priv fn render_icon_body(
+    mut c: ui.canvas.Ctx,
+    icon: blood_icons.Icon,
+    size_pt: f32,
+    stroke_w_override: f32,
+    force_fill: bool,
+    color: ui.Color,
+) {
+    let body = icon.body
+    let n = body.len()
+    let tf = parse_view_box(icon.view_box, size_pt)
+    let base_sw = if stroke_w_override > 0.0 {
+        stroke_w_override
+    } else if icon.stroke_width > 0.0 {
+        icon.stroke_width
+    } else {
+        2.0
+    }
+    let st = ui.canvas.StrokeStyle {
+        width: base_sw * tf.scale,
+        ink: color,
+        caps: CAP_ROUND_BIT,
+    }
+    let default_fill = force_fill || !icon.is_stroke
+
+    let pos: u64 = 0u64
+    let iters: u64 = 0u64
+    while pos < n && iters < MAX_PARSE_ITERS {
+        iters += 1u64
+        if body.byte(pos) != 60u8 { // '<'
+            pos += 1u64
+            continue
+        }
+        pos += 1u64
+        if pos >= n {
+            break
+        }
+        let next = body.byte(pos)
+        if next == 47u8 || next == 63u8 || next == 33u8 { // '/', '?', '!'
+            while pos < n && body.byte(pos) != 62u8 {
+                pos += 1u64
+            }
+            if pos < n { pos += 1u64 }
+            continue
+        }
+
+        let tag_start = pos
+        while pos < n && is_name_char(body.byte(pos)) {
+            pos += 1u64
+        }
+        let tag_view: view str = body[tag_start..pos]
+        let tag = tag_view.to_owned()
+
+        let attrs: Vec<SvgAttr> = []
+        let attr_guard: u64 = 0u64
+        while pos < n && attr_guard < MAX_ATTRS * 4u64 {
+            attr_guard += 1u64
+            skip_ws(body, mut pos)
+            if pos >= n {
+                break
+            }
+            let ch = body.byte(pos)
+            if ch == 62u8 { // '>'
+                pos += 1u64
+                break
+            }
+            if ch == 47u8 { // '/>'
+                pos += 1u64
+                if pos < n && body.byte(pos) == 62u8 {
+                    pos += 1u64
+                }
+                break
+            }
+            let ks = pos
+            while pos < n && is_name_char(body.byte(pos)) {
+                pos += 1u64
+            }
+            if pos == ks {
+                pos += 1u64
+                continue
+            }
+            let kv: view str = body[ks..pos]
+            let key = kv.to_owned()
+            skip_ws(body, mut pos)
+            if pos >= n || body.byte(pos) != 61u8 { // '='
+                continue
+            }
+            pos += 1u64
+            skip_ws(body, mut pos)
+            if pos >= n {
+                break
+            }
+            let q = body.byte(pos)
+            if q == 34u8 || q == 39u8 {
+                pos += 1u64
+                let vs = pos
+                while pos < n && body.byte(pos) != q {
+                    pos += 1u64
+                }
+                let vv: view str = body[vs..pos]
+                if attrs.len() < MAX_ATTRS {
+                    attrs.push(SvgAttr { key, val: vv.to_owned() })
+                }
+                if pos < n { pos += 1u64 }
+            }
+        }
+
+        let elem_fill = if force_fill {
+            true
+        } else if attr_is_none(attrs, "fill") {
+            false
+        } else if find_attr_val(attrs, "fill") is .Some(_) {
+            true
+        } else {
+            default_fill
+        }
+
+        match tag {
+            "path" => {
+                if find_attr_val(attrs, "d") is .Some(d) {
+                    render_path_d(mut c, tf, st, elem_fill, color, d)
+                }
+            },
+            "circle" => {
+                let cx = attr_float(attrs, "cx", 0.0)
+                let cy = attr_float(attrs, "cy", 0.0)
+                let r = attr_float(attrs, "r", 0.0)
+                emit_ellipse(mut c, tf, st, elem_fill, color, cx, cy, r, r)
+            },
+            "ellipse" => {
+                let cx = attr_float(attrs, "cx", 0.0)
+                let cy = attr_float(attrs, "cy", 0.0)
+                let rx = attr_float(attrs, "rx", 0.0)
+                let ry = attr_float(attrs, "ry", 0.0)
+                emit_ellipse(mut c, tf, st, elem_fill, color, cx, cy, rx, ry)
+            },
+            "rect" => {
+                let x = attr_float(attrs, "x", 0.0)
+                let y = attr_float(attrs, "y", 0.0)
+                let w = attr_float(attrs, "width", 0.0)
+                let h = attr_float(attrs, "height", 0.0)
+                let rx = attr_float(attrs, "rx", 0.0)
+                let ry = attr_float(attrs, "ry", 0.0)
+                emit_rect(mut c, tf, st, elem_fill, color, x, y, w, h, rx, ry)
+            },
+            "line" => {
+                let x1 = attr_float(attrs, "x1", 0.0)
+                let y1 = attr_float(attrs, "y1", 0.0)
+                let x2 = attr_float(attrs, "x2", 0.0)
+                let y2 = attr_float(attrs, "y2", 0.0)
+                c.line(tx_pt(tf, x1, y1), tx_pt(tf, x2, y2), st)
+            },
+            "polyline" => {
+                if find_attr_val(attrs, "points") is .Some(pts) {
+                    emit_poly_points(mut c, tf, st, elem_fill, color, pts, false)
+                }
+            },
+            "polygon" => {
+                if find_attr_val(attrs, "points") is .Some(pts) {
+                    emit_poly_points(mut c, tf, st, elem_fill, color, pts, true)
+                }
+            },
+            _ => (),
+        }
+    }
+}
+
+// --- Public Stateless GPU Vector API ---
+
+/// Draws `icon` as crisp GPU vector strokes/triangles inside a `size_pt x size_pt` static canvas.
+/// Uses **0** GPU texture slots and allocates no persistent cache state.
+pub fn draw<Msg>(
+    mut v: ui.View<Msg>,
+    key: str,
+    icon: blood_icons.Icon,
+    size_pt: f32,
+    color: ui.Color,
+) {
+    let sz = ui.Size { w: size_pt, h: size_pt }
+    v.canvas_static(key, sz, |mut c| {
+        render_icon_body(mut c, icon, size_pt, 0.0, false, color)
+    })
+}
+
+/// Draws `icon` with an explicit stroke width (in icon viewBox units, e.g. `1.75` or `2.0`).
+pub fn draw_stroke<Msg>(
+    mut v: ui.View<Msg>,
+    key: str,
+    icon: blood_icons.Icon,
+    size_pt: f32,
+    stroke_w: f32,
+    color: ui.Color,
+) {
+    let sz = ui.Size { w: size_pt, h: size_pt }
+    v.canvas_static(key, sz, |mut c| {
+        render_icon_body(mut c, icon, size_pt, stroke_w, false, color)
+    })
+}
+
+/// Draws `icon` filled solidly (useful for active stars, hearts, and flags).
+pub fn draw_filled<Msg>(
+    mut v: ui.View<Msg>,
+    key: str,
+    icon: blood_icons.Icon,
+    size_pt: f32,
+    color: ui.Color,
+) {
+    let sz = ui.Size { w: size_pt, h: size_pt }
+    v.canvas_static(key, sz, |mut c| {
+        render_icon_body(mut c, icon, size_pt, 0.0, true, color)
+    })
+}
+
+// --- Analytic `pkg/svg` Rasterizer & Bounded Texture Cache ---
+
+/// Renders `icon` to a straight RGBA8 `svg.Surface` using Blood's pure-Blood SVG 1.1 renderer.
+/// Ideal for multicolor, gradient, or high-segment icons (e.g. `fc`, complex `gi`/`si`).
+pub fn render_rgba(
+    icon: blood_icons.Icon,
+    size_px: u32,
+    color_css: str,
+) -> svg.Surface fails { svg.Error } {
+    let doc = blood_icons.to_svg(icon, size_px, color_css)
+    let sz = (if size_px == 0u32 { 24u32 } else { size_px }).to_u64()
+    svg.render(std.bytes.of_str(doc).view_of(), sz, sz)?
+}
+
+priv struct CachedIcon {
+    priv cache_key: str,
+    priv image_id: ui.ImageId,
+    priv last_used: u64,
+}
+
+/// Bounded LRU `ui.ImageId` cache for rasterized icons reusing a single `svg.Context`.
+pub struct IconTexCache {
+    priv max_slots: u64,
+    priv clock: u64,
+    priv svg_ctx: svg.Context,
+    priv entries: Vec<CachedIcon>,
+}
+
+/// Creates a new `IconTexCache` capped at `max_slots` GPU texture handles (minimum `1`).
+pub fn IconTexCache.new(max_slots: u64) -> IconTexCache {
+    let cap = if max_slots == 0u64 { 1u64 } else { max_slots }
+    IconTexCache {
+        max_slots: cap,
+        clock: 0u64,
+        svg_ctx: svg.svg_context_new(),
+        entries: Vec.with_capacity(cap),
+    }
+}
+
+/// Returns the cached `ui.ImageId` for `(icon, size_px, color_css)`, rasterizing via `pkg/svg`
+/// and uploading/replacing into the bounded LRU pool on miss.
+pub fn IconTexCache.get_or_upload(
+    mut cache: IconTexCache,
+    mut win: ui.Window,
+    icon: blood_icons.Icon,
+    size_px: u32,
+    color_css: str,
+) -> ui.ImageId needs { ui.WindowHost } {
+    let sz = if size_px == 0u32 { 24u32 } else { size_px }
+    let key = "${icon.pack}:${icon.name}:${sz}:${color_css}"
+
+    for i in 0u64..cache.entries.len() {
+        if cache.entries[i].cache_key == key {
+            cache.clock += 1u64
+            cache.entries[i].last_used = cache.clock
+            return cache.entries[i].image_id
+        }
+    }
+
+    let doc = blood_icons.to_svg(icon, sz, color_css)
+    let doc_bytes = std.bytes.of_str(doc)
+    let sz_u64 = sz.to_u64()
+    let vp_res = try svg.probe_svg_viewport(doc_bytes.view_of(), sz_u64, sz_u64)
+    let .Ok(vp) = vp_res else {
+        return ui.ImageId.none()
+    }
+    let cv_res = try svg.canvas_try_new(vp.width, vp.height)
+    let .Ok(canvas) = cv_res else {
+        return ui.ImageId.none()
+    }
+    svg.render_svg_into(doc_bytes.view_of(), vp, 0u32, true, mut canvas, mut cache.svg_ctx)
+    let rgba: Vec<u8> = Vec.with_capacity(vp.width * vp.height * 4u64)
+    svg.canvas_to_rgba8(canvas, mut rgba)
+
+    if cache.entries.len() < cache.max_slots {
+        let id = win.upload_image(rgba.view_of(), vp.width, vp.height)
+        if !id.is_none() {
+            cache.clock += 1u64
+            cache.entries.push(CachedIcon { cache_key: key, image_id: id, last_used: cache.clock })
+            return id
+        }
+        if cache.entries.is_empty() {
+            return ui.ImageId.none()
+        }
+    }
+
+    // LRU replacement (also serves as fallback when upload_image hits the backend texture limit).
+    let victim: u64 = 0u64
+    let best_tick = cache.entries[0u64].last_used
+    for i in 1u64..cache.entries.len() {
+        if cache.entries[i].last_used < best_tick {
+            best_tick = cache.entries[i].last_used
+            victim = i
+        }
+    }
+    let old_id = cache.entries[victim].image_id
+    let new_id = win.replace_image(old_id, rgba.view_of(), vp.width, vp.height)
+    if !new_id.is_none() {
+        cache.clock += 1u64
+        cache.entries[victim].cache_key = key
+        cache.entries[victim].image_id = new_id
+        cache.entries[victim].last_used = cache.clock
+    }
+    new_id
+}
+
+/// Releases every live GPU texture handle owned by `cache`.
+pub fn IconTexCache.release_all(mut cache: IconTexCache, mut win: ui.Window) needs { ui.WindowHost } {
+    let old = std.mem.take(mut cache.entries)
+    for e in move old {
+        if !e.image_id.is_none() {
+            win.release_image(e.image_id)
+        }
+    }
+}

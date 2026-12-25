@@ -1,0 +1,12 @@
+namespace blood_icons.hi2.tests
+
+test "hi2 pack exports valid icons" {
+    let a = blood_icons.hi2.academic_cap()
+    assert a.pack == "hi2"
+    assert !a.body.is_empty()
+    let svg = blood_icons.to_svg(a, 24u32, "#1E232E")
+    assert svg.starts_with("<svg ")
+    let b = blood_icons.hi2.x_mark()
+    assert b.pack == "hi2"
+    assert !b.body.is_empty()
+}

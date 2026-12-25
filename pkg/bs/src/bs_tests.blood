@@ -1,0 +1,12 @@
+namespace blood_icons.bs.tests
+
+test "bs pack exports valid icons" {
+    let a = blood_icons.bs.activity()
+    assert a.pack == "bs"
+    assert !a.body.is_empty()
+    let svg = blood_icons.to_svg(a, 24u32, "#1E232E")
+    assert svg.starts_with("<svg ")
+    let b = blood_icons.bs.zoom_out()
+    assert b.pack == "bs"
+    assert !b.body.is_empty()
+}

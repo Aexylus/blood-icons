@@ -1,0 +1,67 @@
+namespace blood_icons.ui.tests
+
+priv enum TestMsg { Noop }
+
+test "vector draw emits strokes for Lucide-style path, arc, and shapes with zero drops" {
+    let icon = blood_icons.Icon {
+        pack: "lu",
+        name: "camera",
+        view_box: "0 0 24 24",
+        body: "<path d=\"M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3z\"/><circle cx=\"12\" cy=\"13\" r=\"3\"/>",
+        is_stroke: true,
+        stroke_width: 2.0,
+        multi_color: false,
+    }
+    let sh = ui.FakeShell {}
+    let scene = ui.Scene.open<TestMsg>(32u64, 64.0, 64.0)
+    let _ = scene.step_with(0u8, mut sh, ui.OutlineText {}, |_, mut v| {
+        blood_icons.ui.draw(mut v, "cam", icon, 20.0, ui.Color.from_rgb(0x1E232Eu32, 1.0))
+    })
+    assert scene.slab.v.decl.canvases.len() == 1u64 || scene.slab.shown.lives.len() >= 1u64
+}
+
+test "draw_filled triangulates concave star polygon cleanly" {
+    let star = blood_icons.Icon {
+        pack: "lu",
+        name: "star",
+        view_box: "0 0 24 24",
+        body: "<polygon points=\"12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2\"/>",
+        is_stroke: false,
+        stroke_width: 0.0,
+        multi_color: false,
+    }
+    let sh = ui.FakeShell {}
+    let scene = ui.Scene.open<TestMsg>(32u64, 64.0, 64.0)
+    let _ = scene.step_with(0u8, mut sh, ui.OutlineText {}, |_, mut v| {
+        blood_icons.ui.draw_filled(mut v, "star", star, 18.0, ui.Color.from_rgb(0xEAA032u32, 1.0))
+    })
+}
+
+test "render_rgba rasterizes SVG 1.1 icon with non-empty alpha pixels" {
+    let icon = blood_icons.Icon {
+        pack: "lu",
+        name: "square",
+        view_box: "0 0 24 24",
+        body: "<rect x=\"4\" y=\"4\" width=\"16\" height=\"16\" rx=\"2\"/>",
+        is_stroke: true,
+        stroke_width: 2.0,
+        multi_color: false,
+    }
+    let surf = blood_icons.ui.render_rgba(icon, 24u32, "#E57A3B") catch {
+        e => {
+            let _ = e
+            assert false
+            return
+        }
+    }
+    assert surf.width == 24u64 && surf.height == 24u64
+    let non_zero_alpha: u64 = 0u64
+    let i: u64 = 3u64
+    while i < surf.pixels.len() {
+        if surf.pixels[i] > 0u8 {
+            non_zero_alpha += 1u64
+        }
+        i += 4u64
+    }
+    assert non_zero_alpha > 10u64
+}

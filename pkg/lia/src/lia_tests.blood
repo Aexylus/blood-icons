@@ -1,0 +1,12 @@
+namespace blood_icons.lia.tests
+
+test "lia pack exports valid icons" {
+    let a = blood_icons.lia.accessible_icon()
+    assert a.pack == "lia"
+    assert !a.body.is_empty()
+    let svg = blood_icons.to_svg(a, 24u32, "#1E232E")
+    assert svg.starts_with("<svg ")
+    let b = blood_icons.lia.zhihu()
+    assert b.pack == "lia"
+    assert !b.body.is_empty()
+}

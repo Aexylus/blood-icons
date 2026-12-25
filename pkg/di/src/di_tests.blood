@@ -1,0 +1,12 @@
+namespace blood_icons.di.tests
+
+test "di pack exports valid icons" {
+    let a = blood_icons.di.adobe()
+    assert a.pack == "di"
+    assert !a.body.is_empty()
+    let svg = blood_icons.to_svg(a, 24u32, "#1E232E")
+    assert svg.starts_with("<svg ")
+    let b = blood_icons.di.zwave()
+    assert b.pack == "di"
+    assert !b.body.is_empty()
+}

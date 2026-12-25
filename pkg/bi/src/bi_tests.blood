@@ -1,0 +1,12 @@
+namespace blood_icons.bi.tests
+
+test "bi pack exports valid icons" {
+    let a = blood_icons.bi.a_arrow_down()
+    assert a.pack == "bi"
+    assert !a.body.is_empty()
+    let svg = blood_icons.to_svg(a, 24u32, "#1E232E")
+    assert svg.starts_with("<svg ")
+    let b = blood_icons.bi.yin_yang()
+    assert b.pack == "bi"
+    assert !b.body.is_empty()
+}

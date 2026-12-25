@@ -1,0 +1,12 @@
+namespace blood_icons.rx.tests
+
+test "rx pack exports valid icons" {
+    let a = blood_icons.rx.accessibility()
+    assert a.pack == "rx"
+    assert !a.body.is_empty()
+    let svg = blood_icons.to_svg(a, 24u32, "#1E232E")
+    assert svg.starts_with("<svg ")
+    let b = blood_icons.rx.zoom_out()
+    assert b.pack == "rx"
+    assert !b.body.is_empty()
+}

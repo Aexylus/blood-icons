@@ -1,0 +1,66 @@
+/// Core icon data types and SVG formatting helpers for `blood-icons`.
+///
+/// Each icon pack lives in its own sub-package (`pkg/lu`, `pkg/tb`, `pkg/fa6`, ...)
+/// and exports each icon as a standalone `pub fn <name>() -> blood_icons.Icon` so
+/// Blood's reachability lowering and linker dead-code elimination strip every unused icon.
+namespace blood_icons
+
+/// Metadata and inner SVG markup for a single icon.
+///
+/// Deliberately does not derive `Copy` because it carries owned `str` fields.
+@derive(Eq, Show)
+pub struct Icon {
+    pub pack: str,
+    pub name: str,
+    pub view_box: str,
+    pub body: str,
+    pub is_stroke: bool,
+    pub stroke_width: f32,
+    pub multi_color: bool,
+}
+
+/// Formats `v` as a compact decimal string (at most 2 fractional digits, trimming trailing zeros).
+priv fn format_f32_compact(v: f32) -> str {
+    let clamped = if !std.f32.is_finite(v) || v <= 0.0 { 2.0 } else { v }
+    let scaled_i = std.f32.round(clamped * 100.0).to_i64()
+    if scaled_i <= 0i64 {
+        return "2"
+    }
+    let whole = scaled_i / 100i64
+    let frac = scaled_i % 100i64
+    if frac == 0i64 {
+        "$whole"
+    } else if frac % 10i64 == 0i64 {
+        let d1 = frac / 10i64
+        "${whole}.${d1}"
+    } else if frac < 10i64 {
+        "${whole}.0${frac}"
+    } else {
+        "${whole}.${frac}"
+    }
+}
+
+/// Builds a standalone `<svg ...>...</svg>` document for `icon` at `size_px` using `color_css`.
+///
+/// For stroke-based packs (such as Lucide, Feather, and Tabler Outline), `icon.stroke_width`
+/// is emitted. Use `to_svg_custom` to override the stroke width.
+pub fn to_svg(icon: Icon, size_px: u32, color_css: str) -> str {
+    to_svg_custom(icon, size_px, color_css, icon.stroke_width)
+}
+
+/// Builds a standalone `<svg ...>...</svg>` document with an explicit stroke width override.
+pub fn to_svg_custom(icon: Icon, size_px: u32, color_css: str, stroke_width: f32) -> str {
+    let sz: u32 = if size_px == 0u32 { 24u32 } else { size_px }
+    let vb = if icon.view_box.is_empty() { "0 0 24 24" } else { icon.view_box }
+    let resolved_color = if color_css.trim().is_empty() { "currentColor" } else { color_css }
+    let body = icon.body.replace("currentColor", resolved_color)
+
+    if icon.multi_color {
+        "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"${sz}\" height=\"${sz}\" viewBox=\"${vb}\" color=\"${resolved_color}\">${body}</svg>"
+    } else if icon.is_stroke {
+        let sw = format_f32_compact(if stroke_width > 0.0 { stroke_width } else { icon.stroke_width })
+        "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"${sz}\" height=\"${sz}\" viewBox=\"${vb}\" fill=\"none\" stroke=\"${resolved_color}\" stroke-width=\"${sw}\" stroke-linecap=\"round\" stroke-linejoin=\"round\" color=\"${resolved_color}\">${body}</svg>"
+    } else {
+        "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"${sz}\" height=\"${sz}\" viewBox=\"${vb}\" fill=\"${resolved_color}\" color=\"${resolved_color}\">${body}</svg>"
+    }
+}

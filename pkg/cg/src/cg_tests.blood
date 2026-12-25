@@ -1,0 +1,12 @@
+namespace blood_icons.cg.tests
+
+test "cg pack exports valid icons" {
+    let a = blood_icons.cg.abstract()
+    assert a.pack == "cg"
+    assert !a.body.is_empty()
+    let svg = blood_icons.to_svg(a, 24u32, "#1E232E")
+    assert svg.starts_with("<svg ")
+    let b = blood_icons.cg.zoom_out()
+    assert b.pack == "cg"
+    assert !b.body.is_empty()
+}

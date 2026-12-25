@@ -1,0 +1,65 @@
+namespace blood_icons.tests
+
+test "to_svg emits stroke attributes for stroke icons" {
+    let icon = blood_icons.Icon {
+        pack: "lu",
+        name: "plus",
+        view_box: "0 0 24 24",
+        body: "<path d=\"M5 12h14\"/><path d=\"M12 5v14\"/>",
+        is_stroke: true,
+        stroke_width: 2.0,
+        multi_color: false,
+    }
+    let svg = blood_icons.to_svg(icon, 20u32, "#1E232E")
+    assert svg.contains("width=\"20\"")
+    assert svg.contains("height=\"20\"")
+    assert svg.contains("viewBox=\"0 0 24 24\"")
+    assert svg.contains("fill=\"none\"")
+    assert svg.contains("stroke=\"#1E232E\"")
+    assert svg.contains("stroke-width=\"2\"")
+    assert svg.contains("<path d=\"M5 12h14\"/>")
+}
+
+test "to_svg_custom formats fractional stroke widths cleanly" {
+    let icon = blood_icons.Icon {
+        pack: "lu",
+        name: "minus",
+        view_box: "0 0 24 24",
+        body: "<path d=\"M5 12h14\"/>",
+        is_stroke: true,
+        stroke_width: 2.0,
+        multi_color: false,
+    }
+    let svg = blood_icons.to_svg_custom(icon, 16u32, "currentColor", 1.75)
+    assert svg.contains("stroke-width=\"1.75\"")
+    let svg2 = blood_icons.to_svg_custom(icon, 16u32, "#000", 1.5)
+    assert svg2.contains("stroke-width=\"1.5\"")
+}
+
+test "to_svg emits fill for filled icons and preserves multi_color" {
+    let filled = blood_icons.Icon {
+        pack: "si",
+        name: "demo",
+        view_box: "0 0 24 24",
+        body: "<circle cx=\"12\" cy=\"12\" r=\"10\"/>",
+        is_stroke: false,
+        stroke_width: 0.0,
+        multi_color: false,
+    }
+    let s1 = blood_icons.to_svg(filled, 0u32, "#E57A3B")
+    assert s1.contains("width=\"24\"")
+    assert s1.contains("fill=\"#E57A3B\"")
+
+    let mc = blood_icons.Icon {
+        pack: "fc",
+        name: "demo",
+        view_box: "0 0 48 48",
+        body: "<circle cx=\"24\" cy=\"24\" r=\"20\" fill=\"#FF0000\"/>",
+        is_stroke: false,
+        stroke_width: 0.0,
+        multi_color: true,
+    }
+    let s2 = blood_icons.to_svg(mc, 32u32, "#000000")
+    assert s2.contains("fill=\"#FF0000\"")
+    assert !s2.contains("fill=\"#000000\"")
+}

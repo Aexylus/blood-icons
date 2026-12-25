@@ -1,0 +1,12 @@
+namespace blood_icons.gr.tests
+
+test "gr pack exports valid icons" {
+    let a = blood_icons.gr.accessibility()
+    assert a.pack == "gr"
+    assert !a.body.is_empty()
+    let svg = blood_icons.to_svg(a, 24u32, "#1E232E")
+    assert svg.starts_with("<svg ")
+    let b = blood_icons.gr.zoom_out()
+    assert b.pack == "gr"
+    assert !b.body.is_empty()
+}

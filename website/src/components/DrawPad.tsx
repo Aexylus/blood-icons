@@ -239,7 +239,7 @@ export function DrawPad({
         onPointerUp={finishStroke}
         onPointerCancel={finishStroke}
         aria-label="Draw a shape to search icons"
-        className="relative z-10 block h-[184px] w-full cursor-crosshair touch-none"
+        className="relative z-10 block h-[148px] md:h-[172px] w-full cursor-crosshair touch-none"
       />
     </div>
   );

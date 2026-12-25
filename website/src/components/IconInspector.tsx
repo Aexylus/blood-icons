@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Download, ExternalLink, Sparkles, X } from "lucide-react";
+import { Check, Download, ExternalLink, Link2, Sparkles, X } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -8,11 +8,7 @@ import { Separator } from "@/components/ui/separator";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { CopyButton } from "@/components/CopyButton";
 import type { CatalogPack, LoadedIconDetail } from "@/lib/icon-store";
-import {
-  buildIconSvg,
-  colorToBloodHexLiteral,
-  getRenderMode,
-} from "@/lib/svg";
+import { buildIconSvg, getRenderMode } from "@/lib/svg";
 import { cn } from "@/lib/utils";
 
 interface IconInspectorProps {
@@ -21,7 +17,6 @@ interface IconInspectorProps {
   name: string;
   flags: number;
   detail: LoadedIconDetail | null;
-  previewColor: string;
   score?: number;
   workerReady: boolean;
   onFindSimilar: (globalIndex: number) => void;
@@ -29,6 +24,10 @@ interface IconInspectorProps {
 }
 
 type StageTheme = "light" | "dark" | "checker";
+
+const CRIMSON_HEX = "#be123c";
+const CRIMSON_DARK_STAGE_HEX = "#f43f5e";
+const CRIMSON_BLOOD_LIT = "0xBE123Cu32";
 
 const MODE_META = {
   stroke: { label: "Stroke", dot: "bg-[#e11d48]", text: "text-[#be123c]" },
@@ -42,23 +41,21 @@ export function IconInspector({
   name,
   flags,
   detail,
-  previewColor,
   score,
   workerReady,
   onFindSimilar,
   onClose,
 }: IconInspectorProps) {
   const [stage, setStage] = useState<StageTheme>("light");
+  const [linkCopied, setLinkCopied] = useState(false);
+
   const mode = getRenderMode(flags);
   const modeMeta = MODE_META[mode];
 
   const isStroke = mode === "stroke";
   const multiColor = mode === "color";
   const bloodCall = `${pack.namespace}.${name}()`;
-  const effectivePreviewColor =
-    stage === "dark" && previewColor.toLowerCase() === "#231216"
-      ? "#fff1f3"
-      : previewColor;
+  const effectivePreviewColor = stage === "dark" ? CRIMSON_DARK_STAGE_HEX : CRIMSON_HEX;
 
   const previewSvg = detail
     ? buildIconSvg(
@@ -84,15 +81,14 @@ export function IconInspector({
           multiColor,
         },
         24,
-        multiColor ? "currentColor" : previewColor,
+        multiColor ? "currentColor" : CRIMSON_HEX,
       )
     : "";
 
-  const bloodHex = colorToBloodHexLiteral(previewColor);
   const depSnippet = `Dep { name: "${pack.namespace}", source: .Git { url: "https://github.com/Aexylus/blood-icons.git", tag: "v0.1.0", path: "${pack.path}" } }`;
   const cliSnippet = `blood pkg add github:Aexylus/blood-icons@v0.1.0 --path=${pack.path}`;
-  const uiDrawSnippet = `blood_icons.ui.draw(mut v, "icon_${name}", ${bloodCall}, 24.0, ui.Color.from_rgb(${bloodHex}, 1.0))`;
-  const toSvgSnippet = `blood_icons.to_svg(${bloodCall}, 24u32, "${previewColor}")`;
+  const uiDrawSnippet = `blood_icons.ui.draw(mut v, "icon_${name}", ${bloodCall}, 24.0, ui.Color.from_rgb(${CRIMSON_BLOOD_LIT}, 1.0))`;
+  const toSvgSnippet = `blood_icons.to_svg(${bloodCall}, 24u32, "#BE123C")`;
   const rgbaSnippet = `blood_icons.ui.render_rgba(${bloodCall}, 32u32, "currentColor")?`;
 
   const handleDownload = () => {
@@ -108,10 +104,30 @@ export function IconInspector({
     URL.revokeObjectURL(url);
   };
 
+  const handleCopyShareLink = async () => {
+    const url = new URL(window.location.href);
+    url.searchParams.set("icon", `${pack.id}.${name}`);
+    const shareUrl = url.toString();
+    try {
+      await navigator.clipboard.writeText(shareUrl);
+    } catch {
+      const ta = document.createElement("textarea");
+      ta.value = shareUrl;
+      ta.style.position = "fixed";
+      ta.style.opacity = "0";
+      document.body.appendChild(ta);
+      ta.select();
+      document.execCommand("copy");
+      document.body.removeChild(ta);
+    }
+    setLinkCopied(true);
+    window.setTimeout(() => setLinkCopied(false), 1400);
+  };
+
   return (
-    <Card className="flex h-full flex-col overflow-hidden">
-      <Tabs defaultValue="details" className="flex h-full flex-col">
-        <div className="flex items-center justify-between border-b border-[#efe0e3] px-4 pt-3">
+    <Card className="flex h-full w-full min-w-0 flex-col overflow-hidden">
+      <Tabs defaultValue="details" className="flex h-full min-w-0 flex-col overflow-hidden">
+        <div className="flex shrink-0 items-center justify-between gap-2 border-b border-[#efe0e3] px-3.5 sm:px-4 pt-3">
           <TabsList className="border-b-0">
             <TabsTrigger value="details">Details</TabsTrigger>
             <TabsTrigger value="blood">Blood</TabsTrigger>
@@ -122,17 +138,17 @@ export function IconInspector({
               type="button"
               onClick={onClose}
               aria-label="Close details panel"
-              className="mb-2 rounded-lg p-1 text-[#7d5b63] hover:bg-[#fce8ec] hover:text-[#9f1239] cursor-pointer"
+              className="mb-2 shrink-0 rounded-lg p-1 text-[#7d5b63] hover:bg-[#fce8ec] hover:text-[#9f1239] cursor-pointer"
             >
               <X className="h-4 w-4" />
             </button>
           )}
         </div>
 
-        <ScrollArea className="flex-1">
-          <div className="p-4 space-y-4">
+        <ScrollArea className="min-h-0 flex-1 w-full">
+          <div className="w-full min-w-0 overflow-x-hidden p-3.5 sm:p-4 space-y-4">
             {/* Large preview stage */}
-            <div className="space-y-2">
+            <div className="min-w-0 space-y-2.5">
               <div
                 className={cn(
                   "relative flex h-40 w-full items-center justify-center rounded-xl border border-[#ead6da] transition-colors",
@@ -175,9 +191,12 @@ export function IconInspector({
                 </div>
               </div>
 
-              <div className="flex items-start justify-between gap-2">
-                <div className="min-w-0">
-                  <h3 className="truncate font-mono text-[13px] font-semibold text-[#231216]">
+              <div className="flex min-w-0 items-start justify-between gap-2">
+                <div className="min-w-0 flex-1">
+                  <h3
+                    className="truncate font-mono text-[13px] font-semibold text-[#231216]"
+                    title={`${name}()`}
+                  >
                     {name}()
                   </h3>
                   <p className="truncate font-mono text-[11px] text-[#8a656e]">
@@ -190,6 +209,7 @@ export function IconInspector({
                   variant="subtle"
                   label="Copy"
                   title="Copy full Blood icon call"
+                  className="shrink-0"
                 />
               </div>
 
@@ -200,10 +220,24 @@ export function IconInspector({
                   variant="secondary"
                   disabled={!workerReady}
                   onClick={() => onFindSimilar(globalIndex)}
-                  className="col-span-2"
+                  className="col-span-2 w-full"
                 >
-                  <Sparkles className="h-3.5 w-3.5" />
-                  Find Similar Shapes
+                  <Sparkles className="h-3.5 w-3.5 shrink-0" />
+                  <span className="truncate">Find Similar Shapes</span>
+                </Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant={linkCopied ? "subtle" : "outline"}
+                  onClick={handleCopyShareLink}
+                  className="col-span-2 w-full"
+                >
+                  {linkCopied ? (
+                    <Check className="h-3.5 w-3.5 shrink-0" />
+                  ) : (
+                    <Link2 className="h-3.5 w-3.5 shrink-0" />
+                  )}
+                  <span className="truncate">{linkCopied ? "Link Copied" : "Copy Share Link"}</span>
                 </Button>
                 <CopyButton
                   text={exportSvg}
@@ -211,6 +245,7 @@ export function IconInspector({
                   variant="outline"
                   label="Copy SVG"
                   disabled={!detail}
+                  className="w-full min-w-0"
                 />
                 <Button
                   type="button"
@@ -218,21 +253,22 @@ export function IconInspector({
                   variant="outline"
                   onClick={handleDownload}
                   disabled={!detail}
+                  className="w-full min-w-0"
                 >
-                  <Download className="h-3.5 w-3.5" />
+                  <Download className="h-3.5 w-3.5 shrink-0" />
                   <span>.svg</span>
                 </Button>
               </div>
             </div>
 
-            <TabsContent value="details" className="m-0 space-y-4">
+            <TabsContent value="details" className="m-0 min-w-0 space-y-4">
               <Separator />
-              <div className="space-y-2.5">
+              <div className="min-w-0 space-y-2.5">
                 <div className="flex items-center gap-2 text-xs font-semibold text-[#231216]">
-                  <span className={cn("h-2 w-2 rounded-full", modeMeta.dot)} />
+                  <span className={cn("h-2 w-2 shrink-0 rounded-full", modeMeta.dot)} />
                   Icon Metadata
                 </div>
-                <dl className="space-y-1.5 text-xs">
+                <dl className="min-w-0 space-y-1.5 text-xs">
                   <MetaRow label="Pack" value={pack.name} />
                   <MetaRow label="Namespace" value={pack.namespace} mono />
                   <MetaRow label="Sub-package" value={pack.path} mono />
@@ -255,9 +291,9 @@ export function IconInspector({
                     />
                   )}
                   <MetaRow label="Version" value={pack.version} mono />
-                  <div className="flex items-center justify-between gap-3 py-0.5">
-                    <dt className="text-[#8a656e]">License</dt>
-                    <dd className="text-right">
+                  <div className="flex min-w-0 items-center justify-between gap-3 py-0.5">
+                    <dt className="shrink-0 text-[#8a656e]">License</dt>
+                    <dd className="min-w-0 truncate text-right">
                       <a
                         href={pack.licenseUrl}
                         target="_blank"
@@ -265,7 +301,7 @@ export function IconInspector({
                         className="inline-flex items-center gap-1 font-medium text-[#be123c] hover:underline"
                       >
                         {pack.license}
-                        <ExternalLink className="h-3 w-3" />
+                        <ExternalLink className="h-3 w-3 shrink-0" />
                       </a>
                     </dd>
                   </div>
@@ -273,7 +309,7 @@ export function IconInspector({
               </div>
 
               <Separator />
-              <div className="space-y-2">
+              <div className="min-w-0 space-y-2">
                 <p className="text-xs font-semibold text-[#231216]">Quick Call</p>
                 <CodeSnippetBox label="GPU Vector (0 tex slots)" code={uiDrawSnippet} />
               </div>
@@ -292,7 +328,7 @@ export function IconInspector({
               </div>
             </TabsContent>
 
-            <TabsContent value="blood" className="m-0 space-y-3">
+            <TabsContent value="blood" className="m-0 min-w-0 space-y-3">
               <Separator />
               <CodeSnippetBox label="package.blood dependency" code={depSnippet} />
               <CodeSnippetBox label="CLI install" code={cliSnippet} />
@@ -309,16 +345,16 @@ export function IconInspector({
               />
             </TabsContent>
 
-            <TabsContent value="svg" className="m-0 space-y-3">
+            <TabsContent value="svg" className="m-0 min-w-0 space-y-3">
               <Separator />
-              <div className="space-y-1.5">
-                <div className="flex items-center justify-between">
+              <div className="min-w-0 space-y-1.5">
+                <div className="flex items-center justify-between gap-2">
                   <span className="text-xs font-semibold text-[#231216]">
                     SVG Output (24px)
                   </span>
                   <CopyButton text={exportSvg} size="xs" variant="subtle" label="Copy" />
                 </div>
-                <pre className="max-h-72 overflow-auto rounded-xl border border-[#ead6da] bg-[#fdf6f7] p-3 text-[11px] leading-relaxed text-[#4f212d] whitespace-pre-wrap break-all">
+                <pre className="max-h-72 w-full max-w-full overflow-auto rounded-xl border border-[#ead6da] bg-[#fdf6f7] p-3 text-[11px] leading-relaxed text-[#4f212d] whitespace-pre-wrap break-all">
                   {detail ? exportSvg : "Loading SVG markup..."}
                 </pre>
               </div>
@@ -342,11 +378,11 @@ function MetaRow({
   valueClass?: string;
 }) {
   return (
-    <div className="flex items-center justify-between gap-3 py-0.5">
+    <div className="flex min-w-0 items-center justify-between gap-3 py-0.5">
       <dt className="shrink-0 text-[#8a656e]">{label}</dt>
       <dd
         className={cn(
-          "truncate text-right font-medium text-[#231216]",
+          "min-w-0 truncate text-right font-medium text-[#231216]",
           mono && "font-mono text-[11px]",
           valueClass,
         )}
@@ -368,21 +404,21 @@ function CodeSnippetBox({
   highlight?: boolean;
 }) {
   return (
-    <div className="space-y-1">
-      <div className="flex items-center justify-between gap-2">
+    <div className="min-w-0 space-y-1">
+      <div className="flex min-w-0 items-center justify-between gap-2">
         <span
           className={cn(
-            "text-[11px] font-medium",
+            "min-w-0 truncate text-[11px] font-medium",
             highlight ? "text-[#c2410c]" : "text-[#7d5b63]",
           )}
         >
           {label}
         </span>
-        <CopyButton text={code} size="xs" variant="ghost" className="h-6 px-1.5" />
+        <CopyButton text={code} size="xs" variant="ghost" className="h-6 shrink-0 px-1.5" />
       </div>
       <pre
         className={cn(
-          "overflow-x-auto rounded-xl border p-2.5 text-[10.5px] leading-relaxed text-[#3b1520]",
+          "w-full max-w-full overflow-x-auto rounded-xl border p-2.5 text-[10.5px] leading-relaxed text-[#3b1520] whitespace-pre-wrap break-all",
           highlight
             ? "border-[#fed7aa] bg-[#fff7ed]"
             : "border-[#ead6da] bg-[#fdf6f7]",

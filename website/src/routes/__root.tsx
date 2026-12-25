@@ -7,9 +7,11 @@ import {
 } from "@tanstack/react-router";
 import { IconStudio } from "@/components/IconStudio";
 import { withBase } from "@/lib/svg";
+import { parseStudioSearch } from "@/lib/url-state";
 import appCss from "@/styles/app.css?url";
 
 export const Route = createRootRoute({
+  validateSearch: parseStudioSearch,
   head: () => ({
     meta: [
       { charSet: "utf-8" },

@@ -1,0 +1,95 @@
+# blood-icons
+
+> Popular open-source SVG icon packs packaged for Blood (`0.0.23+`), with per-pack sub-package isolation, 100% tree-shakeable binary output, zero-texture-slot GPU vector rendering for `pkg/ui`, and analytic SVG 1.1 rasterization via `pkg/svg`.
+
+- **Version:** `v0.1.0`
+- **Repository:** `https://github.com/Aexylus/blood-icons`
+- **Explorer Website:** `https://aexylus.github.io/blood-icons/`
+- **Total:** 31 icon packs, 56,621 icons
+
+## Installation
+
+Add only the core, optional UI helper, and the specific icon pack sub-package(s) your app needs to `package.blood`:
+
+```blood
+deps: [
+    Dep { name: "blood_icons", source: .Git { url: "https://github.com/Aexylus/blood-icons.git", tag: "v0.1.0", path: "pkg/blood_icons" } }
+    Dep { name: "blood_icons.ui", source: .Git { url: "https://github.com/Aexylus/blood-icons.git", tag: "v0.1.0", path: "pkg/blood_icons_ui" } }
+    Dep { name: "blood_icons.lu", source: .Git { url: "https://github.com/Aexylus/blood-icons.git", tag: "v0.1.0", path: "pkg/lu" } }
+]
+```
+
+Or install via the Blood CLI:
+
+```sh
+blood pkg add github:Aexylus/blood-icons@v0.1.0 --path=pkg/blood_icons
+blood pkg add github:Aexylus/blood-icons@v0.1.0 --path=pkg/blood_icons_ui
+blood pkg add github:Aexylus/blood-icons@v0.1.0 --path=pkg/lu
+```
+
+## Naming Conventions
+
+- Every icon is exported as an individual standalone `pub fn <name>() -> blood_icons.Icon` (never a global map or slice) so unused icons are completely dead-code-eliminated.
+- Function names are lowercase `snake_case` matching upstream icon names (e.g., `arrow-left` -> `arrow_left()`, `folder-open` -> `folder_open()`).
+- Names starting with a digit are prefixed with `icon_` (e.g., `500px` -> `icon_500px()`).
+- Names colliding with Blood keywords or prelude identifiers are suffixed with `_icon` (e.g., `copy` -> `copy_icon()`, `move` -> `move_icon()`, `type` -> `type_icon()`).
+- Multi-variant packs preserve prefixes/suffixes matching `react-icons`: `fa6` (`reg_*`), `md` (`outline_*`), `hi2` (`outline_*`, `mini_*`), `tb` (`*_filled`), `bi` (`solid_*`, `logo_*`), `ai` (`fill_*`, `outline_*`, `twotone_*`).
+
+## Usage APIs
+
+### 1. Stateless GPU vector rendering in `pkg/ui` (0 texture slots)
+
+```blood
+blood_icons.ui.draw(mut v, "icon_cam", blood_icons.lu.camera(), 18.0, ui.Color.from_rgb(0xBE123Cu32, 1.0))
+blood_icons.ui.draw_stroke(mut v, "icon_search", blood_icons.lu.search(), 16.0, 1.75, ui.Color.from_rgb(0x5A6376u32, 1.0))
+blood_icons.ui.draw_filled(mut v, "icon_star", blood_icons.lu.star(), 14.0, ui.Color.from_rgb(0xEAA032u32, 1.0))
+```
+
+### 2. Standalone SVG string (CLI, web, export)
+
+```blood
+let svg_markup = blood_icons.to_svg(blood_icons.lu.folder_open(), 24u32, "#BE123C")
+```
+
+### 3. Analytic RGBA8 rasterization (`pkg/svg`, recommended for multicolor packs like `fc` / `di`)
+
+```blood
+let surface = blood_icons.ui.render_rgba(blood_icons.fc.approval(), 32u32, "currentColor")?
+let cache = blood_icons.ui.IconTexCache.new(64u64)
+```
+
+## Available Icon Packs (31 packs, 56,621 icons)
+
+| ID | Namespace | Path | Pack Name | Icons |
+| --- | --- | --- | --- | ---: |
+| `ai` | `blood_icons.ai` | `pkg/ai` | Ant Design Icons | 848 |
+| `bi` | `blood_icons.bi` | `pkg/bi` | BoxIcons | 4,063 |
+| `bs` | `blood_icons.bs` | `pkg/bs` | Bootstrap Icons | 2,078 |
+| `cg` | `blood_icons.cg` | `pkg/cg` | css.gg | 704 |
+| `ci` | `blood_icons.ci` | `pkg/ci` | Circum Icons | 288 |
+| `di` | `blood_icons.di` | `pkg/di` | Devicons | 1,972 |
+| `fa` | `blood_icons.fa` | `pkg/fa` | Font Awesome 5 | 1,612 |
+| `fa6` | `blood_icons.fa6` | `pkg/fa6` | Font Awesome 6 | 2,060 |
+| `fc` | `blood_icons.fc` | `pkg/fc` | Flat Color Icons | 329 |
+| `fi` | `blood_icons.fi` | `pkg/fi` | Feather | 287 |
+| `gi` | `blood_icons.gi` | `pkg/gi` | Game Icons | 4,040 |
+| `go` | `blood_icons.go` | `pkg/go` | GitHub Octicons | 368 |
+| `gr` | `blood_icons.gr` | `pkg/gr` | Grommet Icons | 637 |
+| `hi` | `blood_icons.hi` | `pkg/hi` | Heroicons v1 | 460 |
+| `hi2` | `blood_icons.hi2` | `pkg/hi2` | Heroicons 2 | 972 |
+| `im` | `blood_icons.im` | `pkg/im` | IcoMoon Free | 491 |
+| `io` | `blood_icons.io` | `pkg/io` | Ionicons 4 | 696 |
+| `io5` | `blood_icons.io5` | `pkg/io5` | Ionicons 5+ | 1,357 |
+| `lia` | `blood_icons.lia` | `pkg/lia` | Icons8 Line Awesome | 1,555 |
+| `lu` | `blood_icons.lu` | `pkg/lu` | Lucide | 2,537 |
+| `md` | `blood_icons.md` | `pkg/md` | Material Design Icons | 4,341 |
+| `pi` | `blood_icons.pi` | `pkg/pi` | Phosphor Icons | 9,072 |
+| `ri` | `blood_icons.ri` | `pkg/ri` | Remix Icon | 3,229 |
+| `rx` | `blood_icons.rx` | `pkg/rx` | Radix Icons | 332 |
+| `si` | `blood_icons.si` | `pkg/si` | Simple Icons | 3,479 |
+| `sl` | `blood_icons.sl` | `pkg/sl` | Simple Line Icons | 189 |
+| `tb` | `blood_icons.tb` | `pkg/tb` | Tabler Icons | 7,056 |
+| `tfi` | `blood_icons.tfi` | `pkg/tfi` | Themify Icons | 352 |
+| `ti` | `blood_icons.ti` | `pkg/ti` | Typicons | 336 |
+| `vsc` | `blood_icons.vsc` | `pkg/vsc` | VS Code Codicons | 662 |
+| `wi` | `blood_icons.wi` | `pkg/wi` | Weather Icons | 219 |

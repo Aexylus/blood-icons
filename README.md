@@ -10,7 +10,7 @@ Popular open-source SVG icon packs packaged for [Blood](https://github.com/anoma
 
 A static, zero-AI, pure-math icon explorer lives in [`website/`](website/) built with **TanStack Start**, **Tailwind CSS**, and **shadcn/ui**, configured to deploy to GitHub Pages via [`.github/workflows/deploy-pages.yml`](.github/workflows/deploy-pages.yml):
 
-- **Live URL (once GitHub Pages is enabled):** `https://aexylus.github.io/blood-icons/`
+- **Live URL:** [https://aexylus.github.io/blood-icons/](https://aexylus.github.io/blood-icons/)
 - **Draw-to-search:** At build time, `website/scripts/build-icon-index.mjs` rasterizes all 56,621 icons with `@resvg/resvg-js` into a compact `4×4×8` unsigned-orientation spatial HOG + `8×8` contour occupancy index (`shapes.bin.gz`). An in-browser Web Worker scores cosine similarity across all 56,621 icons with zero backend or ML models, including live stroke matching, undo/redo/clear, and cross-pack **Find Similar Shapes**.
 - **Run locally:**
 
@@ -40,8 +40,6 @@ deps: [
 ```
 
 *(Or via CLI: `blood pkg add github:Aexylus/blood-icons@v0.1.0 --path=pkg/lu`)*
-
-> **Note:** This repository is currently private while being finalized; once made public, the GitHub URLs above work directly for any Blood project.
 
 ## Usage
 
